@@ -1,15 +1,76 @@
 /**
- * Local prototype authentication, validation, and profile persistence helpers.
+ * Local authentication, strong password validation, salted PBKDF2 password
+ * hashing, and username-scoped profile persistence helpers.
  *
- * IMPORTANT: This is a browser-only prototype authentication system intended
- * for local demos and hackathons — not production-grade security. Never enter
- * real passwords or sensitive personal information.
+ * NOTE: This repository currently runs 100% locally in the browser using
+ * Web Crypto PBKDF2-SHA256 + localStorage/sessionStorage (no backend server,
+ * MongoDB Atlas URI, or external API keys are present or exposed in frontend code).
  */
 
 import { STORAGE_KEYS } from './constants.js';
 import { getStorageItem, removeStorageItem, setStorageItem } from './storage.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
+const PBKDF2_ITERATIONS = 100000;
+
+export const PASSWORD_RULES = [
+  {
+    id: 'minLength',
+    label: 'At least 8 characters',
+    test: (value) => value.length >= 8,
+  },
+  {
+    id: 'hasUpper',
+    label: 'At least one uppercase letter (A–Z)',
+    test: (value) => /[A-Z]/.test(value),
+  },
+  {
+    id: 'hasLower',
+    label: 'At least one lowercase letter (a–z)',
+    test: (value) => /[a-z]/.test(value),
+  },
+  {
+    id: 'hasNumber',
+    label: 'At least one number (0–9)',
+    test: (value) => /[0-9]/.test(value),
+  },
+  {
+    id: 'hasSpecial',
+    label: 'At least one special character (e.g., @, #, $, %, !)',
+    test: (value) => /[^A-Za-z0-9\s]/.test(value),
+  },
+];
+
+/**
+ * Evaluates a password against every strong-password policy rule.
+ * @param {string} password
+ */
+export function evaluatePasswordStrength(password) {
+  const value = String(password || '');
+  const checks = PASSWORD_RULES.map((rule) => ({
+    id: rule.id,
+    label: rule.label,
+    passed: rule.test(value),
+  }));
+
+  const passedCount = checks.filter((c) => c.passed).length;
+  const isValid = passedCount === PASSWORD_RULES.length;
+
+  let label = 'Too weak';
+  if (isValid) label = 'Strong';
+  else if (passedCount === 4) label = 'Good';
+  else if (passedCount >= 2) label = 'Fair';
+  else if (passedCount === 1) label = 'Weak';
+
+  return {
+    checks,
+    passedCount,
+    totalRules: PASSWORD_RULES.length,
+    percent: Math.round((passedCount / PASSWORD_RULES.length) * 100),
+    isValid,
+    label,
+  };
+}
 
 /**
  * Normalizes a username for case-insensitive lookup and storage keys.
@@ -20,12 +81,23 @@ export function normalizeUsername(username) {
   return String(username || '').trim().toLowerCase();
 }
 
+function bytesToHex(bytes) {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < arr.length; i += 1) {
+    arr[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return arr;
+}
+
 /**
- * Deterministic local prototype password digest (avoids saving plain text
- * directly in localStorage while working synchronously on localhost/http).
- * @param {string} password
- * @param {string} salt
- * @returns {string}
+ * Legacy deterministic fallback hash kept solely to verify previously stored
+ * `proto_*` local accounts or environments without Web Crypto subtle support.
  */
 export function hashPrototypePassword(password, salt = '') {
   const input = `briefready_proto_v1:${normalizeUsername(salt)}:${password}`;
@@ -51,7 +123,96 @@ export function hashPrototypePassword(password, salt = '') {
 }
 
 /**
- * Validates registration form values and returns field-level error messages.
+ * Secure per-user salted PBKDF2-SHA256 password hash via Web Crypto API.
+ * Format: `pbkdf2$<iterations>$<saltHex>$<hashHex>`
+ */
+export async function hashPasswordSecure(password, existingSaltHex = null) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Secure Web Crypto hashing is unavailable in this browser context.');
+  }
+
+  const encoder = new TextEncoder();
+  const saltBytes = existingSaltHex
+    ? hexToBytes(existingSaltHex)
+    : globalThis.crypto.getRandomValues(new Uint8Array(16));
+
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+
+  const derived = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(saltBytes)}$${bytesToHex(new Uint8Array(derived))}`;
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Verifies a password against a stored PBKDF2 hash (or legacy proto_* hash).
+ */
+export async function verifyStoredPassword(password, storedHash, usernameKey) {
+  if (!storedHash || typeof storedHash !== 'string') return false;
+
+  if (storedHash.startsWith('pbkdf2$')) {
+    const [, iterStr, saltHex, hashHex] = storedHash.split('$');
+    const iterations = Number(iterStr) || PBKDF2_ITERATIONS;
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle || !saltHex || !hashHex) return false;
+
+    const encoder = new TextEncoder();
+    const keyMaterial = await subtle.importKey(
+      'raw',
+      encoder.encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derived = await subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: hexToBytes(saltHex),
+        iterations,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256
+    );
+    const candidateHex = bytesToHex(new Uint8Array(derived));
+    return constantTimeEqual(candidateHex, hashHex);
+  }
+
+  // Backwards-compatible check for pre-existing local accounts
+  return constantTimeEqual(
+    hashPrototypePassword(password, usernameKey),
+    storedHash
+  );
+}
+
+/**
+ * Validates registration form values against the strong password policy.
  */
 export function validateRegistrationInput({
   fullName,
@@ -78,10 +239,12 @@ export function validateRegistrationInput({
       'Use only letters, numbers, dots (.), hyphens (-), or underscores (_).';
   }
 
+  const strength = evaluatePasswordStrength(password);
   if (!password) {
-    errors.password = 'Please create a password.';
-  } else if (password.length < 6) {
-    errors.password = 'Password must be at least 6 characters long.';
+    errors.password = 'Please create a strong password.';
+  } else if (!strength.isValid) {
+    const firstMissing = strength.checks.find((c) => !c.passed);
+    errors.password = `Password requirement not met: ${firstMissing?.label || 'use a stronger password'}.`;
   }
 
   if (!confirmPassword) {
@@ -130,10 +293,9 @@ export function findAccountByUsername(username) {
 }
 
 /**
- * Creates a new local prototype account.
- * Prevents duplicate usernames case-insensitively.
+ * Creates a new local account using salted PBKDF2-SHA256 password hashing.
  */
-export function registerLocalAccount({
+export async function registerLocalAccountAsync({
   fullName,
   username,
   password,
@@ -163,12 +325,23 @@ export function registerLocalAccount({
     };
   }
 
+  let passwordHash;
+  try {
+    passwordHash = await hashPasswordSecure(password);
+  } catch {
+    return {
+      ok: false,
+      formError:
+        'Unable to securely hash password in this browser context. Please use a modern browser over localhost or HTTPS.',
+    };
+  }
+
   const newAccount = {
     id: `acc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     fullName: trimmedName,
     username: trimmedUsername,
     usernameKey,
-    passwordHash: hashPrototypePassword(password, usernameKey),
+    passwordHash,
     createdAt: new Date().toISOString(),
   };
 
@@ -188,9 +361,10 @@ export function registerLocalAccount({
 }
 
 /**
- * Authenticates credentials against locally stored accounts.
+ * Authenticates credentials against stored accounts (supports PBKDF2 and
+ * transparently upgrades legacy local hashes after a successful login).
  */
-export function authenticateLocalAccount({ username, password }) {
+export async function authenticateLocalAccountAsync({ username, password }) {
   const errors = validateLoginInput({ username, password });
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
@@ -201,17 +375,38 @@ export function authenticateLocalAccount({ username, password }) {
   if (!account) {
     return {
       ok: false,
-      formError:
-        'No account found with that username. Please check your spelling or create a new account.',
+      formError: 'Invalid username or password. Please check your credentials and try again.',
     };
   }
 
-  const expectedHash = hashPrototypePassword(password, usernameKey);
-  if (account.passwordHash !== expectedHash) {
+  const valid = await verifyStoredPassword(
+    password,
+    account.passwordHash,
+    usernameKey
+  );
+  if (!valid) {
     return {
       ok: false,
-      formError: 'Incorrect password. Please try again.',
+      formError: 'Invalid username or password. Please check your credentials and try again.',
     };
+  }
+
+  // Upgrade legacy proto_* hash to salted PBKDF2 on successful login
+  if (
+    !String(account.passwordHash || '').startsWith('pbkdf2$') &&
+    globalThis.crypto?.subtle
+  ) {
+    try {
+      const upgradedHash = await hashPasswordSecure(password);
+      const accounts = getStoredAccounts();
+      const idx = accounts.findIndex((a) => a.usernameKey === usernameKey);
+      if (idx !== -1) {
+        accounts[idx] = { ...accounts[idx], passwordHash: upgradedHash };
+        setStorageItem(STORAGE_KEYS.ACCOUNTS, accounts);
+      }
+    } catch {
+      // Non-fatal: keep login succeeding even if upgrade fails
+    }
   }
 
   return { ok: true, account: toPublicUser(account) };
@@ -274,7 +469,6 @@ export function saveActiveSession(user, rememberMe = true) {
         JSON.stringify(payload)
       );
     } catch {
-      // Fallback gracefully to localStorage if sessionStorage is restricted
       setStorageItem(STORAGE_KEYS.SESSION, payload);
     }
   }
@@ -353,7 +547,6 @@ export function saveProfileForUsername(username, profileData) {
     };
   }
 
-  // Keep account display name aligned with profile edits
   if (nextProfile.fullName) {
     const accounts = getStoredAccounts();
     const index = accounts.findIndex((acc) => acc.usernameKey === key);

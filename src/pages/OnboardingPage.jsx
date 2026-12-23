@@ -374,7 +374,7 @@ export function OnboardingPage() {
                           setFieldErrors((prev) => ({ ...prev, fullName: '' }));
                         }
                       }}
-                      placeholder="e.g. Aarav Mehta"
+                      placeholder="Enter your full name"
                       className={inputClassName(Boolean(fieldErrors.fullName))}
                     />
                   </FormField>

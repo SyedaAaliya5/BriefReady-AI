@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
-  authenticateLocalAccount,
+  authenticateLocalAccountAsync,
   clearActiveSession,
   findAccountByUsername,
   getActiveSession,
   getProfileByUsername,
-  registerLocalAccount,
+  registerLocalAccountAsync,
   saveActiveSession,
   saveProfileForUsername,
   toPublicUser,
@@ -33,19 +33,18 @@ function loadInitialAuthState() {
 }
 
 /**
- * Manages local prototype authentication, active session persistence,
- * and the logged-in freelancer's profile state.
+ * Manages authentication, active session persistence, and the logged-in
+ * freelancer's profile state. Never creates demo accounts or auto-logins.
  */
 export function AuthProvider({ children }) {
   const [authState, setAuthState] = useState(loadInitialAuthState);
 
-  const register = useCallback((formValues) => {
-    const result = registerLocalAccount(formValues);
+  const register = useCallback(async (formValues) => {
+    const result = await registerLocalAccountAsync(formValues);
     if (!result.ok) {
       return result;
     }
 
-    // Automatically sign in newly registered users so they proceed to onboarding
     saveActiveSession(result.account, true);
     setAuthState({
       user: result.account,
@@ -56,8 +55,8 @@ export function AuthProvider({ children }) {
     return result;
   }, []);
 
-  const login = useCallback((formValues, rememberMe = true) => {
-    const result = authenticateLocalAccount(formValues);
+  const login = useCallback(async (formValues, rememberMe = true) => {
+    const result = await authenticateLocalAccountAsync(formValues);
     if (!result.ok) {
       return result;
     }
@@ -126,7 +125,7 @@ export function AuthProvider({ children }) {
 }
 
 /**
- * Access local authentication and freelancer profile state.
+ * Access authentication and freelancer profile state.
  */
 export function useAuth() {
   const context = useContext(AuthContext);

@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, ShieldAlert } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Circle,
+  ShieldCheck,
+} from 'lucide-react';
 import { Button, FormField, PasswordInput, inputClassName } from '../components';
 import { useAuth } from '../context/AuthContext';
+import { evaluatePasswordStrength } from '../utils/auth';
+import { cn } from '../utils/cn';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -16,6 +24,22 @@ export function RegisterPage() {
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const strength = evaluatePasswordStrength(formValues.password);
+  const passwordsMatch =
+    formValues.confirmPassword.length > 0 &&
+    formValues.password === formValues.confirmPassword;
+  const confirmMismatch =
+    formValues.confirmPassword.length > 0 &&
+    formValues.password !== formValues.confirmPassword;
+
+  const canSubmit =
+    formValues.fullName.trim().length >= 2 &&
+    formValues.username.trim().length >= 3 &&
+    strength.isValid &&
+    passwordsMatch &&
+    !isSubmitting;
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -26,9 +50,13 @@ export function RegisterPage() {
     if (formError) setFormError('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = register(formValues);
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    const result = await register(formValues);
+    setIsSubmitting(false);
 
     if (!result.ok) {
       setFieldErrors(result.errors || {});
@@ -38,6 +66,14 @@ export function RegisterPage() {
 
     navigate('/onboarding', { replace: true });
   };
+
+  const meterColor = strength.isValid
+    ? 'bg-teal-600'
+    : strength.passedCount >= 4
+      ? 'bg-sky-500'
+      : strength.passedCount >= 2
+        ? 'bg-amber-500'
+        : 'bg-rose-500';
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[var(--shadow-card-hover)] sm:p-8">
@@ -49,7 +85,7 @@ export function RegisterPage() {
           Create your account
         </h2>
         <p className="mt-1.5 text-sm text-slate-600">
-          No email, phone number, or OTP required. Just set up a local profile.
+          Create your own private freelancer account with a strong password.
         </p>
       </div>
 
@@ -76,7 +112,7 @@ export function RegisterPage() {
             type="text"
             value={formValues.fullName}
             onChange={handleChange}
-            placeholder="e.g. Aarav Mehta"
+            placeholder="Enter your full name"
             autoComplete="name"
             aria-invalid={Boolean(fieldErrors.fullName)}
             className={inputClassName(Boolean(fieldErrors.fullName))}
@@ -96,25 +132,83 @@ export function RegisterPage() {
             type="text"
             value={formValues.username}
             onChange={handleChange}
-            placeholder="e.g. aarav_dev"
+            placeholder="Choose a unique username"
             autoComplete="username"
             aria-invalid={Boolean(fieldErrors.username)}
             className={inputClassName(Boolean(fieldErrors.username))}
           />
         </FormField>
 
-        <PasswordInput
-          id="register-password"
-          name="password"
-          label="Password"
-          value={formValues.password}
-          onChange={handleChange}
-          placeholder="At least 6 characters"
-          autoComplete="new-password"
-          hint="Use a simple test password for this local prototype."
-          error={fieldErrors.password}
-          required
-        />
+        <div className="space-y-2.5">
+          <PasswordInput
+            id="register-password"
+            name="password"
+            label="Password"
+            value={formValues.password}
+            onChange={handleChange}
+            placeholder="Create a strong password"
+            autoComplete="new-password"
+            error={fieldErrors.password}
+            required
+          />
+
+          {/* Real-time Password Strength Meter & Requirements Checklist */}
+          <div className="rounded-xl border border-slate-200/80 bg-surface-canvas/70 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-slate-600">Password requirements</span>
+              {formValues.password.length > 0 && (
+                <span
+                  className={cn(
+                    strength.isValid
+                      ? 'text-teal-700'
+                      : strength.passedCount >= 4
+                        ? 'text-sky-700'
+                        : strength.passedCount >= 2
+                          ? 'text-amber-700'
+                          : 'text-rose-600'
+                  )}
+                >
+                  {strength.label}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+              <div
+                className={cn('h-full rounded-full transition-all duration-200', meterColor)}
+                style={{ width: `${strength.percent}%` }}
+              />
+            </div>
+
+            <ul
+              aria-live="polite"
+              className="mt-3 space-y-1.5 text-xs"
+            >
+              {strength.checks.map((check) => (
+                <li
+                  key={check.id}
+                  className={cn(
+                    'flex items-center gap-2 transition-colors',
+                    check.passed ? 'text-teal-800 font-medium' : 'text-slate-500'
+                  )}
+                >
+                  {check.passed ? (
+                    <CheckCircle2
+                      className="h-3.5 w-3.5 shrink-0 text-teal-600"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Circle
+                      className="h-3.5 w-3.5 shrink-0 text-slate-300"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{check.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
 
         <PasswordInput
           id="register-confirm-password"
@@ -124,21 +218,37 @@ export function RegisterPage() {
           onChange={handleChange}
           placeholder="Re-enter your password"
           autoComplete="new-password"
-          error={fieldErrors.confirmPassword}
+          error={
+            fieldErrors.confirmPassword ||
+            (confirmMismatch ? 'Passwords do not match.' : '')
+          }
           required
         />
 
-        <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-          Create Account
+        {passwordsMatch && (
+          <p className="flex items-center gap-1.5 text-xs font-medium text-teal-700">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Passwords match
+          </p>
+        )}
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={!canSubmit}
+          className="mt-2 w-full"
+        >
+          {isSubmitting ? 'Creating Account...' : 'Create Account'}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </form>
 
       <div className="mt-6 flex items-start gap-2 rounded-xl border border-slate-200/80 bg-surface-canvas px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 lg:hidden">
-        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
         <span>
-          Local prototype authentication stored in your browser. Do not use real
-          passwords or sensitive data.
+          Passwords are hashed locally with salted PBKDF2-SHA256 before saving.
+          No plain-text passwords or API keys are ever stored in the browser.
         </span>
       </div>
 

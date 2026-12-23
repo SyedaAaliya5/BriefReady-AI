@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, ShieldAlert } from 'lucide-react';
+import { AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { Button, FormField, PasswordInput, inputClassName } from '../components';
 import { useAuth } from '../context/AuthContext';
-import { getStoredAccounts } from '../utils/auth';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -16,8 +15,7 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
-
-  const hasExistingAccounts = getStoredAccounts().length > 0;
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -28,9 +26,13 @@ export function LoginPage() {
     if (formError) setFormError('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = login(formValues, rememberMe);
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    const result = await login(formValues, rememberMe);
+    setIsSubmitting(false);
 
     if (!result.ok) {
       setFieldErrors(result.errors || {});
@@ -55,22 +57,10 @@ export function LoginPage() {
           Log in to your workspace
         </h2>
         <p className="mt-1.5 text-sm text-slate-600">
-          Enter your local username and password to continue.
+          Sign in with your personal BriefReady AI account to access your
+          private projects and history.
         </p>
       </div>
-
-      {!hasExistingAccounts && (
-        <div className="mt-5 rounded-xl border border-teal-600/20 bg-teal-50/70 px-4 py-3 text-xs leading-relaxed text-teal-900">
-          No local accounts exist on this browser yet.{' '}
-          <Link
-            to="/register"
-            className="font-semibold underline underline-offset-2 hover:text-navy-900"
-          >
-            Create your first account
-          </Link>{' '}
-          to get started.
-        </div>
-      )}
 
       {formError && (
         <div
@@ -95,7 +85,7 @@ export function LoginPage() {
             type="text"
             value={formValues.username}
             onChange={handleChange}
-            placeholder="e.g. aarav_dev"
+            placeholder="Enter your username"
             autoComplete="username"
             aria-invalid={Boolean(fieldErrors.username)}
             className={inputClassName(Boolean(fieldErrors.username))}
@@ -126,17 +116,23 @@ export function LoginPage() {
           </label>
         </div>
 
-        <Button type="submit" variant="primary" size="lg" className="mt-2 w-full">
-          Log In
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          disabled={isSubmitting}
+          className="mt-2 w-full"
+        >
+          {isSubmitting ? 'Signing In...' : 'Log In'}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </form>
 
       <div className="mt-6 flex items-start gap-2 rounded-xl border border-slate-200/80 bg-surface-canvas px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 lg:hidden">
-        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
         <span>
-          Local prototype authentication stored in your browser. Do not use real
-          passwords or sensitive data.
+          Your account and projects remain private to your username inside this
+          browser. Passwords are stored only as salted PBKDF2 hashes.
         </span>
       </div>
 

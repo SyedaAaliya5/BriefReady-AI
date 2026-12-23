@@ -1,5 +1,5 @@
 import { Link, Outlet } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, HardDrive, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, HardDrive, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '../components';
 import { APP_INFO } from '../utils/constants';
 
@@ -65,12 +65,13 @@ export function AuthLayout() {
 
         <div className="relative rounded-xl border border-white/10 bg-navy-800/80 p-4 text-xs leading-relaxed text-slate-300">
           <p className="flex items-center gap-1.5 font-semibold text-teal-300">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Local Prototype Notice
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Account Privacy &amp; Security
           </p>
           <p className="mt-1">
-            Accounts are stored locally in this browser using localStorage. Do
-            not enter real passwords or sensitive personal information.
+            Each freelancer manages their own private workspace. Passwords are
+            hashed with salted PBKDF2-SHA256 before storage — plain-text
+            passwords, API keys, and secrets are never stored in frontend code.
           </p>
         </div>
       </aside>

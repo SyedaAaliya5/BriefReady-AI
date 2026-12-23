@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components';
 import { DashboardIcon } from '../components/DashboardIcon';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { useAuth } from '../context/AuthContext';
 import { useUserProjects } from '../hooks/useUserProjects';
+import { useTranslation } from '../hooks/useTranslation';
 import { SIDEBAR_NAV_ITEMS } from '../data/dashboardNav';
 import { cn } from '../utils/cn';
 
@@ -22,6 +24,7 @@ import { cn } from '../utils/cn';
 export function WorkspaceLayout() {
   const { user, profile, logout } = useAuth();
   const { stats } = useUserProjects(user?.usernameKey);
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -129,7 +132,7 @@ export function WorkspaceLayout() {
         className="flex-1 overflow-y-auto px-3 py-4"
       >
         <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-          Workspace Menu
+          {t('brand.menuHeading')}
         </p>
         <ul className="space-y-0.5">
           {SIDEBAR_NAV_ITEMS.map((item) => (
@@ -163,7 +166,7 @@ export function WorkspaceLayout() {
                           : 'text-slate-400 group-hover:text-teal-300'
                       )}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{t(`nav.${item.id}`, item.label)}</span>
                   </>
                 )}
               </NavLink>
@@ -197,7 +200,7 @@ export function WorkspaceLayout() {
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-transparent px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-rose-400/30 hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer"
         >
           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          Logout
+          {t('nav.logout')}
         </button>
       </div>
     </div>
@@ -245,15 +248,16 @@ export function WorkspaceLayout() {
 
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-navy-900 sm:text-[15px]">
-                {activeNavItem.label}
+                {activeNavItem.id ? t(`nav.${activeNavItem.id}`, activeNavItem.label) : activeNavItem.label}
               </p>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                BriefReady AI · Local Workspace
+                {t('brand.workspaceSubtitle')}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5">
+            <LanguageToggle className="hidden sm:inline-flex" />
             {/* Notifications Popover */}
             <div className="relative" ref={notifRef}>
               <button
@@ -339,7 +343,7 @@ export function WorkspaceLayout() {
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:px-3 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Logout</span>
+              <span className="hidden sm:inline">{t('nav.logout')}</span>
             </button>
           </div>
         </header>

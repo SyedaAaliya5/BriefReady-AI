@@ -17,6 +17,7 @@ import { Button } from '../components';
 import { DashboardIcon } from '../components/DashboardIcon';
 import { useAuth } from '../context/AuthContext';
 import { useUserProjects } from '../hooks/useUserProjects';
+import { useTranslation } from '../hooks/useTranslation';
 import {
   DASHBOARD_WORKFLOW_STEPS,
   QUICK_ACTIONS,
@@ -41,6 +42,7 @@ function getStatusClasses(status) {
 export function DashboardPage() {
   const { user, profile } = useAuth();
   const { projects, stats } = useUserProjects(user?.usernameKey);
+  const { t } = useTranslation();
 
   const freelancerName = profile?.fullName || user?.fullName || user?.username;
   const recentProjects = projects.slice(0, 4);
@@ -48,37 +50,37 @@ export function DashboardPage() {
   const statCards = [
     {
       id: 'total',
-      label: 'Total Projects Analyzed',
+      label: t('dashboard.statsTotal'),
       value: String(stats.totalAnalyzed),
       helper:
         stats.totalAnalyzed === 0
-          ? 'No projects analyzed yet'
-          : 'Saved in this browser',
+          ? t('dashboard.statsTotalEmpty')
+          : t('dashboard.statsTotalSaved'),
       icon: FolderKanban,
     },
     {
       id: 'completed',
-      label: 'Projects Completed',
+      label: t('dashboard.statsCompleted'),
       value: String(stats.completedCount),
       helper:
         stats.completedCount === 0
-          ? 'Mark projects complete as you ship'
-          : 'Finished & delivered',
+          ? t('dashboard.statsCompletedEmpty')
+          : t('dashboard.statsCompletedSaved'),
       icon: CheckCircle2,
     },
     {
       id: 'briefs',
-      label: 'Saved Project Briefs',
+      label: t('dashboard.statsBriefs'),
       value: String(stats.savedBriefsCount),
       helper:
         stats.savedBriefsCount === 0
-          ? 'Briefs saved locally appear here'
-          : 'Structured briefs ready',
+          ? t('dashboard.statsBriefsEmpty')
+          : t('dashboard.statsBriefsSaved'),
       icon: FileCheck2,
     },
     {
       id: 'readiness',
-      label: 'Avg. Product Readiness Score',
+      label: t('dashboard.statsReadiness'),
       value:
         stats.averageReadinessScore !== null
           ? `${stats.averageReadinessScore}%`
@@ -86,7 +88,7 @@ export function DashboardPage() {
       helper:
         stats.averageReadinessScore !== null
           ? `Across ${stats.scoredProjectsCount} scored project${stats.scoredProjectsCount === 1 ? '' : 's'}`
-          : 'Available once a project is scored',
+          : t('dashboard.statsReadinessEmpty'),
       icon: Gauge,
       progress: stats.averageReadinessScore,
     },
@@ -103,21 +105,20 @@ export function DashboardPage() {
         <div className="relative flex flex-col justify-between gap-6 md:flex-row md:items-center">
           <div className="max-w-2xl">
             <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-teal-300">
-              Overview
+              {t('dashboard.eyebrow')}
             </p>
             <h1 className="mt-3 text-2xl font-semibold tracking-[-0.025em] sm:text-3xl">
-              Welcome back, {freelancerName}!
+              {t('dashboard.welcomePrefix')}, {freelancerName}!
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-[15px]">
-              Let&apos;s turn unclear client requirements into well-defined
-              projects.
+              {t('dashboard.subtitle')}
             </p>
           </div>
 
           <div className="shrink-0">
             <Button as={Link} to="/projects/new" variant="accent" size="lg">
               <FilePlus2 className="h-4.5 w-4.5" aria-hidden="true" />
-              Analyze New Project
+              {t('dashboard.analyzeNew')}
             </Button>
           </div>
         </div>
@@ -176,10 +177,10 @@ export function DashboardPage() {
               id="quick-actions-heading"
               className="text-lg font-semibold tracking-[-0.015em] text-navy-900"
             >
-              Quick Actions
+              {t('dashboard.quickActions')}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-              Jump straight into a project clarity workflow.
+              {t('dashboard.quickActionsSub')}
             </p>
           </div>
         </div>
@@ -222,10 +223,10 @@ export function DashboardPage() {
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-semibold text-navy-900">
-                Recent Projects
+                {t('dashboard.recentProjects')}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Your latest analyzed client requests and briefs.
+                {t('dashboard.recentProjectsSub')}
               </p>
             </div>
             {projects.length > 0 && (
@@ -245,11 +246,10 @@ export function DashboardPage() {
                 <FolderOpen className="h-6 w-6" aria-hidden="true" />
               </span>
               <p className="mt-4 max-w-sm text-sm font-semibold text-navy-900">
-                No projects yet. Start by analyzing your first client request.
+                {t('dashboard.emptyProjectsTitle')}
               </p>
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500">
-                Saved projects, statuses, and readiness scores will appear here
-                automatically.
+                {t('dashboard.emptyProjectsSub')}
               </p>
               <Button
                 as={Link}
@@ -259,7 +259,7 @@ export function DashboardPage() {
                 className="mt-5"
               >
                 <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                Analyze Your First Project
+                {t('dashboard.analyzeFirst')}
               </Button>
             </div>
           ) : (
@@ -329,10 +329,10 @@ export function DashboardPage() {
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-semibold text-navy-900">
-                  Freelancer Skill Overview
+                  {t('dashboard.skillOverview')}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Loaded from your saved profile.
+                  {t('dashboard.skillOverviewSub')}
                 </p>
               </div>
               <Link

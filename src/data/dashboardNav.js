@@ -73,6 +73,12 @@ export const SIDEBAR_NAV_ITEMS = [
     end: true,
   },
   {
+    id: 'history',
+    label: 'Project History',
+    to: '/history',
+    icon: 'History',
+  },
+  {
     id: 'my-profile',
     label: 'My Profile',
     to: '/profile',

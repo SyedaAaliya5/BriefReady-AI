@@ -11,12 +11,14 @@ import { Button } from '../components';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useUserProjects } from '../hooks/useUserProjects';
+import { useTranslation } from '../hooks/useTranslation';
 import { clearProjectsForUsername } from '../utils/projects';
 import { SUPPORTED_LANGUAGES } from '../utils/constants';
 import { cn } from '../utils/cn';
 
 export function SettingsPage() {
   const { language, setLanguage } = useAppContext();
+  const { t } = useTranslation();
   const { user, remembered } = useAuth();
   const { stats } = useUserProjects(user?.usernameKey);
   const [notice, setNotice] = useState('');
@@ -42,10 +44,10 @@ export function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6 animate-fade-up">
       <div>
         <h1 className="text-2xl font-semibold tracking-[-0.02em] text-navy-900 sm:text-3xl">
-          Settings
+          {t('settings.title')}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Manage your local workspace preferences and browser storage.
+          {t('settings.subtitle')}
         </p>
       </div>
 
@@ -70,11 +72,10 @@ export function SettingsPage() {
           </span>
           <div>
             <h2 className="text-base font-semibold text-navy-900">
-              Language Preference
+              {t('settings.languageHeading')}
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Stored locally now and ready for upcoming English &amp; Hindi
-              interface switching.
+              {t('settings.languageSub')}
             </p>
           </div>
         </div>

@@ -4,7 +4,9 @@ import { Menu, X, ArrowRight, LayoutDashboard } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { Button } from './Button';
 import { Container } from './Container';
+import { LanguageToggle } from './LanguageToggle';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from '../hooks/useTranslation';
 import { NAV_LINKS } from '../data/landingContent';
 import { cn } from '../utils/cn';
 
@@ -15,6 +17,7 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { isAuthenticated, isProfileComplete } = useAuth();
+  const { t } = useTranslation();
   const location = useLocation();
   const isHome = location.pathname === '/';
 
@@ -29,8 +32,8 @@ export function Navbar() {
   const closeMobileMenu = () => setMobileMenuOpen(false);
   const workspacePath = isProfileComplete ? '/dashboard' : '/onboarding';
   const workspaceLabel = isProfileComplete
-    ? 'Go to Dashboard'
-    : 'Continue Setup';
+    ? t('nav.dashboard')
+    : t('nav.continueSetup');
 
   return (
     <header
@@ -70,6 +73,7 @@ export function Navbar() {
 
           {/* Desktop Auth Actions */}
           <div className="hidden items-center gap-2.5 md:flex">
+            <LanguageToggle />
             {isAuthenticated ? (
               <Button as={Link} to={workspacePath} variant="primary" size="sm">
                 <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
@@ -78,10 +82,10 @@ export function Navbar() {
             ) : (
               <>
                 <Button as={Link} to="/login" variant="ghost" size="sm">
-                  Log In
+                  {t('nav.login')}
                 </Button>
                 <Button as={Link} to="/register" variant="primary" size="sm">
-                  Create Account
+                  {t('nav.createAccount')}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </>

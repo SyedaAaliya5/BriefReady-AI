@@ -4,15 +4,18 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Eraser,
   FileText,
   Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 import { Button, FormField, inputClassName } from '../components';
 import { useAuth } from '../context/AuthContext';
 import { PREFERRED_DOMAINS } from '../data/onboardingOptions';
 import { SAMPLE_PROJECT_REQUESTS } from '../data/sampleRequests';
+import { extractTextFromFile } from '../utils/documentParser';
 import {
   countWords,
   createProjectForUsername,
@@ -26,6 +29,7 @@ export function NewProjectAnalysisPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const submittingRef = useRef(false);
+  const fileInputRef = useRef(null);
 
   const [formData, setFormData] = useState({
     clientRequest: '',
@@ -41,6 +45,9 @@ export function NewProjectAnalysisPage() {
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sampleModalOpen, setSampleModalOpen] = useState(false);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState(null); // { ok, fileName, ext, pageCount, message }
+  const [isDragging, setIsDragging] = useState(false);
 
   const charCount = formData.clientRequest.length;
   const wordCount = countWords(formData.clientRequest);
@@ -55,6 +62,68 @@ export function NewProjectAnalysisPage() {
 
   const handleClearRequest = () => {
     updateField('clientRequest', '');
+    setUploadStatus(null);
+  };
+
+  const handleDocumentFile = async (file) => {
+    if (!file) return;
+    setIsParsingFile(true);
+    setUploadStatus(null);
+    setFormError('');
+
+    const result = await extractTextFromFile(file);
+    setIsParsingFile(false);
+
+    if (!result.ok) {
+      setUploadStatus({ ok: false, message: result.error });
+      return;
+    }
+
+    setFormData((prev) => {
+      const nextRequest = prev.clientRequest.trim()
+        ? `${prev.clientRequest.trim()}\n\n${result.text}`
+        : result.text;
+      const derivedTitle = prev.title.trim()
+        ? prev.title
+        : file.name
+            .replace(/\.(pdf|docx|txt|md)$/i, '')
+            .replace(/[-_]+/g, ' ')
+            .trim()
+            .slice(0, 80);
+      return {
+        ...prev,
+        clientRequest: nextRequest,
+        title: derivedTitle,
+      };
+    });
+
+    setFieldErrors((prev) => ({ ...prev, clientRequest: '' }));
+    setUploadStatus({
+      ok: true,
+      fileName: result.fileName,
+      ext: result.ext,
+      pageCount: result.pageCount,
+      message: result.pageCount
+        ? `Extracted text from ${result.fileName} (${result.pageCount} page${result.pageCount === 1 ? '' : 's'}). Review and edit below.`
+        : `Extracted text from ${result.fileName}. Review and edit below.`,
+    });
+  };
+
+  const handleFileInputChange = (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      handleDocumentFile(file);
+    }
+    event.target.value = '';
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      handleDocumentFile(file);
+    }
   };
 
   const handleSelectSample = (sample) => {
@@ -190,6 +259,23 @@ export function NewProjectAnalysisPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                onChange={handleFileInputChange}
+                className="sr-only"
+                aria-label="Upload PDF or DOCX file"
+              />
+              <button
+                type="button"
+                disabled={isParsingFile}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-navy-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-navy-900 transition-colors hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800 disabled:opacity-50 cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                {isParsingFile ? 'Reading...' : 'Upload PDF / DOCX'}
+              </button>
               <button
                 type="button"
                 onClick={() => setSampleModalOpen(true)}
@@ -210,7 +296,72 @@ export function NewProjectAnalysisPage() {
             </div>
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div
+            className="p-5 sm:p-6"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+          >
+            {/* Compact Drag-and-Drop / Upload Strip */}
+            <div
+              onClick={() => !isParsingFile && fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !isParsingFile) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className={cn(
+                'mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed px-4 py-2.5 text-xs transition-colors cursor-pointer',
+                isDragging
+                  ? 'border-teal-600 bg-teal-50 text-teal-900'
+                  : 'border-slate-300 bg-surface-canvas/60 text-slate-600 hover:border-teal-600/60 hover:bg-teal-50/40'
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Upload className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                <span>
+                  {isParsingFile
+                    ? 'Extracting text locally from your document...'
+                    : 'Drag & drop or click to upload a client brief (.pdf, .docx, .txt, .md — max 10 MB)'}
+                </span>
+              </span>
+              <span className="font-medium text-teal-700">Free · Local only</span>
+            </div>
+
+            {uploadStatus && (
+              <div
+                role={uploadStatus.ok ? 'status' : 'alert'}
+                className={cn(
+                  'mb-4 flex items-start justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium',
+                  uploadStatus.ok
+                    ? 'border-teal-600/25 bg-teal-50 text-teal-900'
+                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                )}
+              >
+                <span className="flex items-start gap-2">
+                  {uploadStatus.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{uploadStatus.message}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUploadStatus(null)}
+                  aria-label="Dismiss upload message"
+                  className="shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <textarea
               id="client-request-editor"
               name="clientRequest"

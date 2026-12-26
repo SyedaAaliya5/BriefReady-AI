@@ -12,19 +12,50 @@ import { useAuth } from '../context/AuthContext';
 import { evaluatePasswordStrength } from '../utils/auth';
 import { cn } from '../utils/cn';
 
+function GoogleIcon() {
+  return (
+    <svg
+      className="h-4 w-4 shrink-0"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
+
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [formValues, setFormValues] = useState({
     fullName: '',
     username: '',
+    email: '',
     password: '',
     confirmPassword: '',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  const isBusy = isSubmitting || isGoogleLoading;
 
   const strength = evaluatePasswordStrength(formValues.password);
   const passwordsMatch =
@@ -37,9 +68,10 @@ export function RegisterPage() {
   const canSubmit =
     formValues.fullName.trim().length >= 2 &&
     formValues.username.trim().length >= 3 &&
+    formValues.email.trim().length >= 5 &&
     strength.isValid &&
     passwordsMatch &&
-    !isSubmitting;
+    !isBusy;
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -52,8 +84,9 @@ export function RegisterPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isBusy) return;
 
+    setFormError('');
     setIsSubmitting(true);
     const result = await register(formValues);
     setIsSubmitting(false);
@@ -65,6 +98,25 @@ export function RegisterPage() {
     }
 
     navigate('/onboarding', { replace: true });
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (isBusy) return;
+
+    setFieldErrors({});
+    setFormError('');
+    setIsGoogleLoading(true);
+    const result = await loginWithGoogle(true);
+    setIsGoogleLoading(false);
+
+    if (!result.ok) {
+      setFormError(result.formError || '');
+      return;
+    }
+
+    navigate(result.profile?.isComplete ? '/dashboard' : '/onboarding', {
+      replace: true,
+    });
   };
 
   const meterColor = strength.isValid
@@ -85,7 +137,8 @@ export function RegisterPage() {
           Create your account
         </h2>
         <p className="mt-1.5 text-sm text-slate-600">
-          Create your own private freelancer account with a strong password.
+          Create your freelancer account with email and password or continue
+          with Google.
         </p>
       </div>
 
@@ -99,7 +152,30 @@ export function RegisterPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={isBusy}
+          className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-navy-900 shadow-xs transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+        >
+          <GoogleIcon />
+          {isGoogleLoading ? 'Connecting to Google...' : 'Continue with Google'}
+        </button>
+
+        <div className="relative my-5">
+          <div className="absolute inset-0 flex items-center" aria-hidden="true">
+            <div className="w-full border-t border-slate-200" />
+          </div>
+          <div className="relative flex justify-center text-xs uppercase tracking-wider">
+            <span className="bg-white px-3 font-medium text-slate-400">
+              Or sign up with email
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <FormField
           id="register-full-name"
           label="Full name"
@@ -136,6 +212,25 @@ export function RegisterPage() {
             autoComplete="username"
             aria-invalid={Boolean(fieldErrors.username)}
             className={inputClassName(Boolean(fieldErrors.username))}
+          />
+        </FormField>
+
+        <FormField
+          id="register-email"
+          label="Email address"
+          error={fieldErrors.email}
+          required
+        >
+          <input
+            id="register-email"
+            name="email"
+            type="email"
+            value={formValues.email}
+            onChange={handleChange}
+            placeholder="you@example.com"
+            autoComplete="email"
+            aria-invalid={Boolean(fieldErrors.email)}
+            className={inputClassName(Boolean(fieldErrors.email))}
           />
         </FormField>
 
@@ -247,8 +342,8 @@ export function RegisterPage() {
       <div className="mt-6 flex items-start gap-2 rounded-xl border border-slate-200/80 bg-surface-canvas px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 lg:hidden">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
         <span>
-          Passwords are hashed locally with salted PBKDF2-SHA256 before saving.
-          No plain-text passwords or API keys are ever stored in the browser.
+          Authentication is powered securely by Firebase. Passwords and auth
+          tokens are never stored in browser localStorage.
         </span>
       </div>
 

@@ -10,7 +10,7 @@
  */
 
 import { STORAGE_KEYS } from './constants.js';
-import { getStorageItem, removeStorageItem, setStorageItem } from './storage.js';
+import { getStorageItem, setStorageItem } from './storage.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -147,7 +147,7 @@ export function validateRegistrationInput({
 }
 
 /**
- * Validates an email address only (used for passwordless email-link sign-in).
+ * Validates an email address (used for password reset requests).
  */
 export function validateEmailInput(email) {
   const errors = {};
@@ -160,32 +160,6 @@ export function validateEmailInput(email) {
   }
 
   return errors;
-}
-
-/**
- * Temporarily stores the user's email address (never passwords or tokens)
- * so same-device Firebase Email Link completion can verify without re-typing.
- */
-export function setPendingEmailForSignIn(email) {
-  const normalized = normalizeEmail(email);
-  if (!normalized) return;
-  setStorageItem(STORAGE_KEYS.EMAIL_FOR_SIGN_IN, normalized);
-}
-
-/**
- * Reads the temporarily stored email address for email-link completion.
- */
-export function getPendingEmailForSignIn() {
-  const value = getStorageItem(STORAGE_KEYS.EMAIL_FOR_SIGN_IN, '');
-  return typeof value === 'string' ? value : '';
-}
-
-/**
- * Removes the temporarily stored email address after link sign-in completes
- * or is cancelled.
- */
-export function clearPendingEmailForSignIn() {
-  removeStorageItem(STORAGE_KEYS.EMAIL_FOR_SIGN_IN);
 }
 
 /**

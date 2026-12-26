@@ -52,22 +52,6 @@ if (isFirebaseConfigured) {
 export { app, auth, googleProvider };
 
 /**
- * Returns the Firebase ActionCodeSettings for passwordless email-link sign-in.
- * Uses `VITE_FIREBASE_EMAIL_LINK_REDIRECT_URL` when set, otherwise falls back
- * to the current origin's `/login` route (works for localhost and production).
- */
-export function getEmailLinkActionCodeSettings() {
-  const configuredUrl = import.meta.env.VITE_FIREBASE_EMAIL_LINK_REDIRECT_URL;
-  const fallbackUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/login` : '';
-
-  return {
-    url: configuredUrl || fallbackUrl,
-    handleCodeInApp: true,
-  };
-}
-
-/**
  * Maps Firebase Authentication error codes to clear, user-friendly messages.
  * @param {unknown} error
  * @param {string} [fallback]
@@ -106,21 +90,23 @@ export function getFirebaseAuthErrorMessage(
       return 'Another sign-in window is already open. Please finish or close it first.';
     case 'auth/account-exists-with-different-credential':
       return 'An account already exists with this email using a different sign-in method. Log in using your original method.';
-    case 'auth/invalid-action-code':
-      return 'This sign-in link is invalid or has already been used. Please request a new link.';
-    case 'auth/expired-action-code':
-      return 'This sign-in link has expired. Please request a new sign-in link.';
-    case 'auth/unauthorized-continue-uri':
-      return 'This app domain is not authorized for email-link sign-in. Add it to Authorized domains in Firebase Console.';
-    case 'auth/missing-continue-uri':
-    case 'auth/invalid-continue-uri':
-      return 'The email sign-in redirect URL is invalid. Check your configuration.';
+    case 'auth/unauthorized-domain':
+      return 'This app domain is not authorized for authentication. Add it to Authorized domains in Firebase Console.';
+    case 'auth/admin-restricted-operation':
+      return 'This sign-in operation is restricted by your Firebase project settings.';
     case 'auth/configuration-not-found':
     case 'auth/invalid-api-key':
-      return 'Firebase configuration is invalid or incomplete. Check your .env.local settings.';
+    case 'auth/project-not-found':
+      return 'Firebase configuration is invalid or incomplete. Check your environment variables.';
+    case 'auth/internal-error':
+      return 'Firebase encountered an internal error while sending the request. Please try again later.';
     default:
-      if (error instanceof Error && error.message && !code) {
-        return error.message;
+      if (code) {
+        const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+        return `${fallback} [${code}${detail}]`;
+      }
+      if (error instanceof Error && error.message) {
+        return `${fallback} [${error.message}]`;
       }
       return fallback;
   }

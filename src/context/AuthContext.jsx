@@ -10,26 +10,21 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
-  isSignInWithEmailLink,
   onAuthStateChanged,
   sendPasswordResetEmail,
-  sendSignInLinkToEmail,
   setPersistence,
   signInWithEmailAndPassword,
-  signInWithEmailLink,
   signInWithPopup,
   signOut,
   updateProfile,
 } from 'firebase/auth';
 import {
-  clearPendingEmailForSignIn,
   getProfileByUsername,
   isUsernameTakenLocally,
   normalizeEmail,
   resolveUsernameForFirebaseUser,
   saveProfileForUsername,
   saveUserMeta,
-  setPendingEmailForSignIn,
   toPublicUser,
   validateEmailInput,
   validateLoginInput,
@@ -37,7 +32,6 @@ import {
 } from '../utils/auth';
 import {
   auth,
-  getEmailLinkActionCodeSettings,
   getFirebaseAuthErrorMessage,
   getMissingFirebaseEnvVars,
   googleProvider,
@@ -225,92 +219,6 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const sendEmailSignInLink = useCallback(async (email) => {
-    const errors = validateEmailInput(email);
-    if (Object.keys(errors).length > 0) {
-      return { ok: false, errors };
-    }
-
-    if (!isFirebaseConfigured || !auth) {
-      return { ok: false, formError: getUnconfiguredError() };
-    }
-
-    const normalizedEmail = normalizeEmail(email);
-
-    try {
-      await sendSignInLinkToEmail(
-        auth,
-        normalizedEmail,
-        getEmailLinkActionCodeSettings()
-      );
-      setPendingEmailForSignIn(normalizedEmail);
-      return { ok: true, email: normalizedEmail };
-    } catch (error) {
-      return {
-        ok: false,
-        formError: getFirebaseAuthErrorMessage(
-          error,
-          'Unable to send the sign-in link. Please try again.'
-        ),
-      };
-    }
-  }, []);
-
-  const checkIsEmailSignInLink = useCallback((url) => {
-    if (!isFirebaseConfigured || !auth) return false;
-    const targetUrl =
-      url || (typeof window !== 'undefined' ? window.location.href : '');
-    if (!targetUrl) return false;
-    try {
-      return isSignInWithEmailLink(auth, targetUrl);
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const completeEmailSignInLink = useCallback(
-    async (email, url, rememberMe = true) => {
-      const errors = validateEmailInput(email);
-      if (Object.keys(errors).length > 0) {
-        return { ok: false, errors };
-      }
-
-      if (!isFirebaseConfigured || !auth) {
-        return { ok: false, formError: getUnconfiguredError() };
-      }
-
-      const targetUrl =
-        url || (typeof window !== 'undefined' ? window.location.href : '');
-      const normalizedEmail = normalizeEmail(email);
-
-      try {
-        await setPersistence(
-          auth,
-          rememberMe ? browserLocalPersistence : browserSessionPersistence
-        );
-        const credential = await signInWithEmailLink(
-          auth,
-          normalizedEmail,
-          targetUrl
-        );
-        clearPendingEmailForSignIn();
-        const next = buildAuthState(credential.user);
-        setAuthState({ ...next, remembered: Boolean(rememberMe) });
-
-        return { ok: true, account: next.user, profile: next.profile };
-      } catch (error) {
-        return {
-          ok: false,
-          formError: getFirebaseAuthErrorMessage(
-            error,
-            'Unable to complete email-link sign-in. Please request a new link.'
-          ),
-        };
-      }
-    },
-    []
-  );
-
   const resetPassword = useCallback(async (email) => {
     const errors = validateEmailInput(email);
     if (Object.keys(errors).length > 0) {
@@ -402,9 +310,6 @@ export function AuthProvider({ children }) {
       register,
       login,
       loginWithGoogle,
-      sendEmailSignInLink,
-      checkIsEmailSignInLink,
-      completeEmailSignInLink,
       resetPassword,
       logout,
       saveProfile,
@@ -415,9 +320,6 @@ export function AuthProvider({ children }) {
       register,
       login,
       loginWithGoogle,
-      sendEmailSignInLink,
-      checkIsEmailSignInLink,
-      completeEmailSignInLink,
       resetPassword,
       logout,
       saveProfile,

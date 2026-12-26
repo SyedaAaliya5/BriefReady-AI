@@ -16,7 +16,6 @@ export const STORAGE_KEYS = {
   LANGUAGE: 'briefready_language',
   // Auth & freelancer profile storage (non-secret metadata only; no passwords or tokens)
   USER_META: 'briefready_user_meta',
-  EMAIL_FOR_SIGN_IN: 'briefready_email_for_sign_in',
   PROFILES: 'briefready_profiles',
   // Legacy local-only keys kept in constants for reference / backwards compatibility
   ACCOUNTS: 'briefready_accounts',

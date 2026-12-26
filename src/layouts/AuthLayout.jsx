@@ -6,7 +6,7 @@ import { APP_INFO } from '../utils/constants';
 const HIGHLIGHTS = [
   'Structured freelancer skill and domain profile',
   'Persistent local session across browser refreshes',
-  'Zero cloud accounts, Gmail, or OTP required',
+  'Secure email, password, and Google sign-in via Firebase',
 ];
 
 /**
@@ -69,9 +69,9 @@ export function AuthLayout() {
             Account Privacy &amp; Security
           </p>
           <p className="mt-1">
-            Each freelancer manages their own private workspace. Passwords are
-            hashed with salted PBKDF2-SHA256 before storage — plain-text
-            passwords, API keys, and secrets are never stored in frontend code.
+            Each freelancer manages their own private workspace. Authentication
+            is handled securely by Firebase — passwords and auth tokens are
+            never stored in localStorage or hardcoded in frontend code.
           </p>
         </div>
       </aside>

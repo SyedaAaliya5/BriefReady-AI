@@ -5,6 +5,13 @@
  * structured templates. Does NOT call any external LLM or API.
  */
 
+import {
+  buildProjectContext,
+  hasActiveTopic,
+  hasWholeWord,
+  isTopicExcluded,
+} from './projectContextEngine.js';
+
 export const ASSUMPTION_CATEGORIES = [
   'Functional',
   'Technical',
@@ -215,7 +222,13 @@ const ASSUMPTION_RULES = [
   },
   {
     id: 'rule-reminders',
-    keywords: ['reminder', 'notification', 'alert', 'email', 'sms', 'whatsapp', 'push notification'],
+    keywords: [
+      'reminder', 'reminders', 'notification', 'notifications', 'email notification',
+      'email notifications', 'email reminder', 'email reminders', 'confirmation email',
+      'confirmation emails', 'automated email', 'automated emails', 'transactional email',
+      'newsletter', 'newsletters', 'marketing email', 'daily email updates',
+      'alert', 'alerts', 'sms', 'push notification', 'push notifications',
+    ],
     statementLabel: 'Automated reminders & notification channels',
     category: 'Functional',
     ambiguity: 'Medium',
@@ -254,7 +267,7 @@ const ASSUMPTION_RULES = [
   },
   {
     id: 'rule-ai',
-    keywords: ['ai', 'artificial intelligence', 'machine learning', 'ml', 'resume', 'suitability', 'analyze', 'nlp', 'llm', 'chatbot', 'recommendation', 'predict'],
+    keywords: ['ai', 'artificial intelligence', 'machine learning', 'ml', 'nlp', 'llm', 'chatbot', 'suitability report', 'resume analyzer', 'prediction'],
     statementLabel: 'AI / automated intelligence accuracy & processing',
     category: 'Technical',
     ambiguity: 'High',
@@ -409,6 +422,86 @@ const ASSUMPTION_RULES = [
     ],
   },
   {
+    id: 'rule-bakery-showcase',
+    topicKey: 'bakery-food',
+    keywords: ['bakery', 'bakehouse', 'patisserie', 'cafe', 'cake', 'cakes', 'pastry', 'pastries', 'sourdough', 'baked goods', 'menu'],
+    statementLabel: 'Bakery menu updates, dietary labels & custom order handling',
+    category: 'Functional',
+    ambiguity: 'Medium',
+    scopeImpact: true,
+    reason:
+      'Bakery and food websites often leave open whether menu items and prices are static or self-editable, and whether allergen/dietary tags or custom cake lead times are needed.',
+    interpretations: [
+      {
+        id: 'A',
+        label: 'Interpretation A',
+        meaning: 'Static curated menu, store hours, gallery, and direct inquiry/WhatsApp contact.',
+        functionality: 'Read-only menu categories, prices, opening hours, map embed, and simple inquiry form.',
+        technicalImplications: 'Fast static/frontend build with zero database or admin maintenance.',
+        complexity: 'Low',
+        impact: 'Fastest, lowest-cost MVP for showcasing a local bakery.',
+      },
+      {
+        id: 'B',
+        label: 'Interpretation B',
+        meaning: 'Editable menu & seasonal specials with allergen/dietary tags and custom-cake inquiry workflow.',
+        functionality: 'Simple menu/price editor, eggless/vegan/gluten-free badges, lead-time notice, reference photo upload.',
+        technicalImplications: 'Lightweight CMS or simple admin data store plus form notification email.',
+        complexity: 'Medium',
+        impact: 'Moderate effort increase; requires deciding who manages ongoing menu updates.',
+      },
+      {
+        id: 'C',
+        label: 'Interpretation C',
+        meaning: 'Full online bakery ordering with pickup slots, delivery zones, and live inventory.',
+        functionality: 'Date/time pickup selector, zone-based delivery fees, daily bake limits, and order dashboard.',
+        technicalImplications: 'Backend scheduling/order database, payment gateway, and confirmation alerts.',
+        complexity: 'High',
+        impact: 'Significant scope expansion from a showcase website to an ordering platform.',
+      },
+    ],
+  },
+  {
+    id: 'rule-content-ownership',
+    topicKey: 'gallery',
+    keywords: ['gallery', 'photo gallery', 'photos', 'showcase', 'portfolio', 'about us', 'menu'],
+    statementLabel: 'Photography, menu copywriting & brand asset ownership',
+    category: 'Business',
+    ambiguity: 'Medium',
+    scopeImpact: true,
+    reason:
+      'Visual showcase sites depend heavily on high-resolution product photos, logos, and written copy — delays occur if content ownership is unclear.',
+    interpretations: [
+      {
+        id: 'A',
+        label: 'Interpretation A',
+        meaning: 'Client supplies all final photos, logos, menu text, and pricing before build completes.',
+        functionality: 'Placeholder layout replaced directly with client-approved media and copy.',
+        technicalImplications: 'Image compression and responsive optimization only.',
+        complexity: 'Low',
+        impact: 'Cleanest scope; delays only if client assets arrive late.',
+      },
+      {
+        id: 'B',
+        label: 'Interpretation B',
+        meaning: 'Developer sources curated stock imagery and drafts light placeholder copy for approval.',
+        functionality: 'Licensed stock photography selection and basic text editing.',
+        technicalImplications: 'Verify commercial licensing on all stock media.',
+        complexity: 'Low',
+        impact: 'Adds modest review and revision effort.',
+      },
+      {
+        id: 'C',
+        label: 'Interpretation C',
+        meaning: 'Custom brand identity, copywriting, and original photography included in scope.',
+        functionality: 'Professional photoshoot, brand kit, and SEO copywriting.',
+        technicalImplications: 'Separate creative specialists and production schedule.',
+        complexity: 'High',
+        impact: 'Major scope expansion; should be quoted separately.',
+      },
+    ],
+  },
+  {
     id: 'rule-tracking',
     keywords: ['track', 'tracking', 'report', 'analytics', 'dashboard', 'history', 'status'],
     statementLabel: 'Reporting, tracking & dashboard depth',
@@ -453,6 +546,7 @@ function extractSnippet(text, keywords) {
   const raw = String(text || '');
   const lower = raw.toLowerCase();
   for (const kw of keywords) {
+    if (!hasWholeWord(raw, kw)) continue;
     const idx = lower.indexOf(kw.toLowerCase());
     if (idx !== -1) {
       const start = Math.max(0, raw.lastIndexOf(' ', Math.max(0, idx - 22)));
@@ -468,19 +562,29 @@ function extractSnippet(text, keywords) {
   return null;
 }
 
+const RULE_TOPIC_MAP = {
+  'rule-ecommerce': 'ecommerce',
+  'rule-payment': 'payment',
+  'rule-auth': 'auth',
+  'rule-healthcare': 'healthcare',
+  'rule-reminders': 'notifications',
+  'rule-ai': 'ai-ml',
+  'rule-uploads': 'uploads',
+  'rule-agriculture': 'agriculture',
+  'rule-performance': 'performance',
+  'rule-bakery-showcase': 'bakery-food',
+  'rule-content-ownership': 'gallery',
+};
+
 /**
  * Generates baseline missing-info assumptions (deadline, budget, tech stack)
  * when those details are absent from both project metadata and raw request text.
  */
-function buildMissingDetailAssumptions(project, lowerText) {
+function buildMissingDetailAssumptions(project, lowerText, context = null) {
+  const ctx = context || buildProjectContext(project || {});
   const items = [];
 
-  const mentionsDeadline =
-    Boolean(project.deadline) ||
-    /\b(deadline|week|weeks|month|months|launch|by\s+\d|urgent|asap|timeline|days)\b/.test(
-      lowerText
-    );
-  if (!mentionsDeadline) {
+  if (ctx.constraints.deadline.certainty === 'unknown') {
     items.push({
       id: 'missing-timeline',
       statement: 'No target delivery deadline specified',
@@ -525,16 +629,15 @@ function buildMissingDetailAssumptions(project, lowerText) {
     });
   }
 
-  const mentionsBudget =
-    Boolean(project.budget) ||
-    /(\$|₹|rs\.?|inr|usd|eur|budget|cost|price range|fixed price|hourly)/.test(
-      lowerText
-    );
-  if (!mentionsBudget) {
+  if (!ctx.constraints.budget.hasFixedAmount) {
     items.push({
       id: 'missing-budget',
-      statement: 'No estimated budget or pricing model specified',
-      excerpt: 'Missing from client request and project metadata.',
+      statement: ctx.constraints.budget.requestsEstimate
+        ? 'Fixed budget not specified (client requested a price recommendation)'
+        : 'No estimated budget or pricing model specified',
+      excerpt: ctx.constraints.budget.requestsEstimate
+        ? 'Client asked for a suggested price rather than stating a fixed budget.'
+        : 'Missing from client request and project metadata.',
       category: 'Timeline & Budget',
       ambiguity: 'Medium',
       scopeImpact: true,
@@ -630,19 +733,30 @@ function buildMissingDetailAssumptions(project, lowerText) {
  * Runs deterministic local assumption simulation against a project record.
  */
 export function runAssumptionSimulation(project) {
-  const text = String(project?.clientRequest || project?.summary || '');
+  const context = buildProjectContext(project || {});
+  const text = context.originalRequest.text;
   const lower = text.toLowerCase();
+  const positiveText = context.originalRequest.clauses
+    .filter((c) => !c.isNegated)
+    .map((c) => c.text)
+    .join('. ');
   const assumptions = [];
 
   for (const rule of ASSUMPTION_RULES) {
-    const match = extractSnippet(text, rule.keywords);
-    if (!match) continue;
+    const mappedTopic = RULE_TOPIC_MAP[rule.id];
+    // Never generate assumptions for features the client explicitly excluded!
+    if (mappedTopic && isTopicExcluded(context, mappedTopic)) continue;
+    // Strictly require canonical ai-ml topic before triggering AI/ML assumptions
+    if (rule.id === 'rule-ai' && !hasActiveTopic(context, 'ai-ml')) continue;
+
+    const match = extractSnippet(positiveText, rule.keywords);
+    if (!match && !(mappedTopic && hasActiveTopic(context, mappedTopic))) continue;
 
     assumptions.push({
       id: rule.id,
       statement: rule.statementLabel,
-      matchedKeyword: match.matchedKeyword,
-      excerpt: match.snippet,
+      matchedKeyword: match?.matchedKeyword || mappedTopic || '',
+      excerpt: match?.snippet || text.slice(0, 120).trim(),
       category: rule.category,
       ambiguity: rule.ambiguity,
       scopeImpact: Boolean(rule.scopeImpact),
@@ -651,11 +765,60 @@ export function runAssumptionSimulation(project) {
       reason: rule.reason,
       interpretations: rule.interpretations.map((i) => ({ ...i })),
       isCustom: false,
+      certainty: 'assumption',
     });
   }
 
-  // Always check core missing metadata assumptions
-  assumptions.push(...buildMissingDetailAssumptions(project || {}, lower));
+  // Flag explicit contradictions so freelancers confirm them before quoting
+  for (const conflict of context.requirements.contradictions) {
+    assumptions.unshift({
+      id: `contradiction-${conflict.topicKey}`,
+      statement: `Conflicting requirement detected: ${conflict.topic}`,
+      matchedKeyword: conflict.topicKey,
+      excerpt: conflict.description,
+      category: 'Functional',
+      ambiguity: 'High',
+      scopeImpact: true,
+      decision: 'needs_confirmation',
+      selectedInterpretationId: 'A',
+      reason:
+        'The client request both mentions and excludes this capability. Confirm whether it is in or out of Version 1.',
+      interpretations: [
+        {
+          id: 'A',
+          label: 'Interpretation A',
+          meaning: `Exclude "${conflict.topic}" from Version 1 and keep it for a later phase.`,
+          functionality: 'Removes conflict and keeps MVP lean.',
+          technicalImplications: 'No additional integration or backend complexity now.',
+          complexity: 'Low',
+          impact: 'Protects timeline and budget.',
+        },
+        {
+          id: 'B',
+          label: 'Interpretation B',
+          meaning: `Include a basic version of "${conflict.topic}" in Version 1.`,
+          functionality: 'Minimal supported workflow only.',
+          technicalImplications: 'Requires updated scope confirmation and extra effort.',
+          complexity: 'Medium',
+          impact: 'Modest expansion in scope and testing.',
+        },
+        {
+          id: 'C',
+          label: 'Interpretation C',
+          meaning: `Include the full "${conflict.topic}" capability in Version 1.`,
+          functionality: 'Complete workflow and edge-case handling.',
+          technicalImplications: 'Full implementation and QA effort.',
+          complexity: 'High',
+          impact: 'Significant scope impact; adjust timeline and quote.',
+        },
+      ],
+      isCustom: false,
+      certainty: 'assumption',
+    });
+  }
+
+  // Always check core missing metadata assumptions via shared context constraints
+  assumptions.push(...buildMissingDetailAssumptions(project || {}, lower, context));
 
   // If very generic request triggered zero keyword rules, add a clear functional clarity item
   if (assumptions.filter((a) => !a.id.startsWith('missing-')).length === 0) {

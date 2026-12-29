@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { PREFERRED_DOMAINS } from '../data/onboardingOptions';
 import { SAMPLE_PROJECT_REQUESTS } from '../data/sampleRequests';
 import { extractTextFromFile } from '../utils/documentParser';
+import { buildProjectContext } from '../utils/projectContextEngine';
 import {
   countWords,
   createProjectForUsername,
@@ -48,12 +49,16 @@ export function NewProjectAnalysisPage() {
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null); // { ok, fileName, ext, pageCount, message }
   const [isDragging, setIsDragging] = useState(false);
+  const [titleSource, setTitleSource] = useState(''); // '' | 'auto_generated' | 'auto_filename' | 'user_entered'
 
   const charCount = formData.clientRequest.length;
   const wordCount = countWords(formData.clientRequest);
 
   const updateField = (name, value) => {
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (name === 'title') {
+      setTitleSource(value.trim() ? 'user_entered' : '');
+    }
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: '' }));
     }
@@ -79,23 +84,42 @@ export function NewProjectAnalysisPage() {
       return;
     }
 
-    setFormData((prev) => {
-      const nextRequest = prev.clientRequest.trim()
-        ? `${prev.clientRequest.trim()}\n\n${result.text}`
-        : result.text;
-      const derivedTitle = prev.title.trim()
-        ? prev.title
-        : file.name
-            .replace(/\.(pdf|docx|txt|md)$/i, '')
-            .replace(/[-_]+/g, ' ')
-            .trim()
-            .slice(0, 80);
-      return {
-        ...prev,
-        clientRequest: nextRequest,
-        title: derivedTitle,
-      };
+    const prevRequest = formData.clientRequest.trim();
+    const nextRequest = prevRequest
+      ? `${prevRequest}\n\n${result.text}`
+      : result.text;
+
+    const extractedContext = buildProjectContext({
+      clientRequest: nextRequest,
+      clientName: formData.clientName,
+      domain: formData.domain,
     });
+    const suggestedTitle = extractedContext.clientAndBusiness.suggestedTitle;
+    const filenameFallback = file.name
+      .replace(/\.(pdf|docx|txt|md)$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+
+    let nextTitle = formData.title;
+    let nextTitleSource = titleSource;
+
+    if (titleSource !== 'user_entered' || !formData.title.trim()) {
+      if (suggestedTitle) {
+        nextTitle = suggestedTitle;
+        nextTitleSource = 'auto_generated';
+      } else if (!formData.title.trim() && filenameFallback) {
+        nextTitle = filenameFallback;
+        nextTitleSource = 'auto_filename';
+      }
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      clientRequest: nextRequest,
+      title: nextTitle,
+    }));
+    setTitleSource(nextTitleSource);
 
     setFieldErrors((prev) => ({ ...prev, clientRequest: '' }));
     setUploadStatus({
@@ -181,6 +205,8 @@ export function NewProjectAnalysisPage() {
 
     const result = createProjectForUsername(user?.usernameKey, {
       ...formData,
+      titleSource:
+        titleSource || (formData.title.trim() ? 'user_entered' : 'auto_generated'),
       status: 'Analysis Started',
     });
 

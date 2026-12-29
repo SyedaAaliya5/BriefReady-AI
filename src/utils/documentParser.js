@@ -64,11 +64,57 @@ async function extractTextFromPdf(arrayBuffer) {
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
-    const strings = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .filter(Boolean);
-    if (strings.length > 0) {
-      pageTexts.push(strings.join(' '));
+    const lines = [];
+    let currentLine = '';
+    let lastY = null;
+    let lastFontSize = null;
+
+    for (const item of content.items) {
+      if (!('str' in item)) continue;
+      const piece = item.str;
+      const y = Array.isArray(item.transform) ? item.transform[5] : null;
+      const fontSize = Array.isArray(item.transform)
+        ? Math.abs(item.transform[3] || item.transform[0] || 0)
+        : 0;
+
+      const yDelta =
+        lastY !== null && y !== null ? Math.abs(lastY - y) : 0;
+      const lineBreakByY = lastY !== null && y !== null && yDelta > 3;
+
+      if (lineBreakByY) {
+        const trimmed = currentLine.trim();
+        if (trimmed) lines.push(trimmed);
+        // Preserve blank line gaps between paragraphs / headings
+        const paragraphThreshold = Math.max(18, (lastFontSize || fontSize || 11) * 1.6);
+        if (yDelta > paragraphThreshold && lines.length > 0 && lines[lines.length - 1] !== '') {
+          lines.push('');
+        }
+        currentLine = '';
+      }
+
+      if (piece) {
+        if (currentLine && !currentLine.endsWith(' ') && !piece.startsWith(' ')) {
+          currentLine += ' ';
+        }
+        currentLine += piece;
+      }
+
+      if (item.hasEOL) {
+        const trimmed = currentLine.trim();
+        if (trimmed) lines.push(trimmed);
+        currentLine = '';
+      }
+
+      if (y !== null) lastY = y;
+      if (fontSize > 0) lastFontSize = fontSize;
+    }
+
+    const trailing = currentLine.trim();
+    if (trailing) lines.push(trailing);
+
+    const pageText = normalizeExtractedText(lines.join('\n'));
+    if (pageText) {
+      pageTexts.push(pageText);
     }
   }
 

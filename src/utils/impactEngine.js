@@ -8,6 +8,12 @@
  * never invents precise financial budgets.
  */
 
+import {
+  buildProjectContext,
+  hasActiveTopic,
+  isTopicExcluded,
+} from './projectContextEngine.js';
+
 export const IMPACT_CATEGORIES = [
   'Time Impact',
   'Cost Impact',
@@ -30,8 +36,8 @@ function parseDaysUntil(dateStr) {
  * Runs local impact analysis across Time, Cost, Technical, Scope, and Resource.
  */
 export function runImpactAnalysis(project) {
-  const text = String(project?.clientRequest || project?.summary || '');
-  const lower = text.toLowerCase();
+  const context = buildProjectContext(project || {});
+  const text = context.originalRequest.text;
 
   const assumptions = project?.analysis?.assumptions?.items || [];
   const skillMatch = project?.analysis?.skillMatch || null;
@@ -51,19 +57,51 @@ export function runImpactAnalysis(project) {
   );
   const daysLeft = parseDaysUntil(project?.deadline);
 
-  const hasPayment = /(payment|checkout|stripe|razorpay|billing|subscription)/.test(lower);
-  const hasAI = /(\bai\b|artificial intelligence|machine learning|\bml\b|resume|nlp|llm|chatbot)/.test(lower);
-  const hasHealthcare = /(healthcare|hospital|clinic|patient|doctor|prescription)/.test(lower);
-  const hasEcommerce = /(e-commerce|ecommerce|online shopping|marketplace|order tracking|shopping cart)/.test(lower);
-  const hasAuth = /(registration|login|authentication|account|role)/.test(lower);
-  const hasUploads = /(upload|resume|document|pdf|prescription|attachment)/.test(lower);
-  const hasNotifications = /(reminder|notification|sms|whatsapp|email)/.test(lower);
-  const hasRealtimeOrScale = /(real-time|realtime|scalable|high traffic|thousands|millions)/.test(lower);
+  const hasPayment = !isTopicExcluded(context, 'payment') && hasActiveTopic(context, 'payment');
+  const hasAI = !isTopicExcluded(context, 'ai-ml') && hasActiveTopic(context, 'ai-ml');
+  const hasHealthcare = hasActiveTopic(context, 'healthcare');
+  const hasEcommerce = !isTopicExcluded(context, 'ecommerce') && hasActiveTopic(context, 'ecommerce');
+  const hasAuth = !isTopicExcluded(context, 'auth') && hasActiveTopic(context, 'auth');
+  const hasUploads = hasActiveTopic(context, 'uploads');
+  const hasNotifications = !isTopicExcluded(context, 'notifications') && hasActiveTopic(context, 'notifications');
+  const hasRealtimeOrScale = hasActiveTopic(context, 'performance');
+  const isShowcaseSite =
+    context.classification.projectType === 'showcase-website' ||
+    context.classification.projectType === 'portfolio-website';
 
   const findings = [];
 
+  // Surface detected scope contradictions immediately as High-impact risks
+  if (context.requirements.contradictions.length > 0) {
+    findings.push({
+      id: 'scope-contradictions',
+      title: `${context.requirements.contradictions.length} contradictory requirement${context.requirements.contradictions.length === 1 ? '' : 's'} detected`,
+      category: 'Scope Impact',
+      level: 'High',
+      explanation: context.requirements.contradictions.map((c) => c.description).join(' '),
+      consequence: 'Conflicting expectations lead directly to rework, missed deadlines, or disputed deliverables.',
+      action: 'Confirm in writing with the client whether each conflicted item is in or out of Version 1.',
+      source: 'Project Context',
+    });
+  }
+
+  // Surface client content dependency risk for showcase/menu/gallery sites
+  if (isShowcaseSite && (hasActiveTopic(context, 'gallery') || hasActiveTopic(context, 'menu-catalog') || hasActiveTopic(context, 'portfolio'))) {
+    findings.push({
+      id: 'time-content-dependency',
+      title: 'Launch depends on client-provided photos & copy',
+      category: 'Time Impact',
+      level: 'Medium',
+      explanation: 'Visual showcase websites stall when product photos, menu prices, or brand assets arrive late.',
+      consequence: 'Development finishes on placeholders while waiting for final approved media.',
+      action: 'Agree on a content delivery date before starting final layout polish.',
+      source: 'Project Context',
+    });
+  }
+
   // --- TIME IMPACT ---
-  if (!project?.deadline) {
+  const deadlineConstraint = context.constraints.deadline;
+  if (deadlineConstraint.certainty === 'unknown') {
     findings.push({
       id: 'time-no-deadline',
       title: 'No delivery deadline recorded',
@@ -72,9 +110,13 @@ export function runImpactAnalysis(project) {
       explanation: 'Neither the client request nor project metadata specifies a target completion date.',
       consequence: 'Misaligned launch expectations can create urgency or unplanned weekend rework later.',
       action: 'Confirm a target launch window and weekly review milestones before starting development.',
-      source: 'Project Details',
+      source: 'Project Context',
     });
-  } else if (daysLeft !== null && daysLeft < 21 && (hasEcommerce || hasHealthcare || hasAI)) {
+  } else if (
+    daysLeft !== null &&
+    daysLeft < 21 &&
+    (hasEcommerce || hasHealthcare || hasAI)
+  ) {
     findings.push({
       id: 'time-tight-deadline',
       title: `Tight timeline (${daysLeft > 0 ? `${daysLeft} days left` : 'date passed/today'}) for complex scope`,
@@ -84,6 +126,22 @@ export function runImpactAnalysis(project) {
       consequence: 'High risk of missed deadlines, skipped testing, or incomplete integrations.',
       action: 'Propose a phased MVP launch for the target date and move secondary features to Phase 2.',
       source: 'Project Details',
+    });
+  } else if (deadlineConstraint.value && deadlineConstraint.isTarget) {
+    findings.push({
+      id: 'time-preferred-target',
+      title: `Client preferred timeline: ${deadlineConstraint.value} (target, not confirmed deadline)`,
+      category: 'Time Impact',
+      level:
+        deadlineConstraint.weeksMax &&
+        deadlineConstraint.weeksMax <= 3 &&
+        (hasEcommerce || hasHealthcare || hasAI)
+          ? 'High'
+          : 'Low',
+      explanation: `The client expressed a preferred completion window of ${deadlineConstraint.value}.`,
+      consequence: 'Confirm whether this is a flexible preference or a fixed launch requirement.',
+      action: 'Validate the preferred window against your estimated effort and agree on review milestones.',
+      source: 'Project Context',
     });
   }
 
@@ -115,7 +173,19 @@ export function runImpactAnalysis(project) {
     });
   }
 
-  if (!project?.budget) {
+  const budgetConstraint = context.constraints.budget;
+  if (!budgetConstraint.hasFixedAmount && budgetConstraint.requestsEstimate) {
+    findings.push({
+      id: 'cost-estimate-requested',
+      title: 'Client requested a price estimate (no fixed budget specified)',
+      category: 'Cost Impact',
+      level: 'Medium',
+      explanation: 'The client asked for a recommended price rather than providing a fixed numerical budget.',
+      consequence: 'Proposals may miss expectations unless scope and third-party costs are itemized clearly.',
+      action: 'Provide a clear development estimate separate from domain, hosting, and third-party expenses.',
+      source: 'Project Context',
+    });
+  } else if (!budgetConstraint.hasFixedAmount) {
     findings.push({
       id: 'cost-missing-budget',
       title: 'No budget expectation documented',
@@ -124,7 +194,7 @@ export function runImpactAnalysis(project) {
       explanation: 'No estimated budget was captured to anchor architectural and feature trade-offs.',
       consequence: 'Time may be spent scoping custom solutions outside what the client can afford.',
       action: 'Ask whether the budget is fixed or flexible and align MVP scope accordingly.',
-      source: 'Project Details',
+      source: 'Project Context',
     });
   }
 

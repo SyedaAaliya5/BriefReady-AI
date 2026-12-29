@@ -6,9 +6,15 @@ import {
   ArrowRight,
   CheckCircle2,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { Button, FormField, PasswordInput, inputClassName } from '../components';
 import { useAuth } from '../context/AuthContext';
+import {
+  DEMO_CREDENTIALS_CONFIGURED,
+  DEMO_EMAIL,
+  DEMO_PASSWORD,
+} from '../utils/demoSeed';
 
 function GoogleIcon() {
   return (
@@ -56,6 +62,13 @@ export function LoginPage() {
   const [isSendingReset, setIsSendingReset] = useState(false);
 
   const isBusy = isSubmitting || isGoogleLoading || isSendingReset;
+
+  const handleTryDemo = () => {
+    setMode('password');
+    setFieldErrors({});
+    setFormError('');
+    setFormValues({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+  };
 
   const navigateAfterAuth = (profile) => {
     if (profile?.isComplete) {
@@ -359,6 +372,55 @@ export function LoginPage() {
           tokens are never stored in browser localStorage.
         </span>
       </div>
+
+      {DEMO_CREDENTIALS_CONFIGURED && (
+        <section
+          aria-label="Judge Demo Account"
+          className="mt-6 rounded-xl border border-teal-600/25 bg-teal-50/60 p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-teal-800">
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              Judge Demo Account
+            </p>
+            <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-teal-800 ring-1 ring-teal-600/20">
+              Public demo
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+            Explore a preloaded workspace with two sample projects using the
+            dedicated hackathon judge account.
+          </p>
+
+          <dl className="mt-3 space-y-1.5 rounded-lg border border-teal-600/15 bg-white/90 p-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <dt className="font-medium text-slate-500">Email</dt>
+              <dd className="font-mono text-[11px] font-semibold text-navy-900 break-all">
+                {DEMO_EMAIL}
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <dt className="font-medium text-slate-500">Password</dt>
+              <dd className="font-mono text-[11px] font-semibold text-navy-900 break-all">
+                {DEMO_PASSWORD}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="mt-3">
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={isBusy}
+              onClick={handleTryDemo}
+              className="w-full"
+            >
+              Try Demo
+            </Button>
+          </div>
+        </section>
+      )}
 
       <p className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-600">
         New to BriefReady AI?{' '}

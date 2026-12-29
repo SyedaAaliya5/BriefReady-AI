@@ -6,6 +6,13 @@
  * clarification questions. Runs 100% locally with zero external APIs.
  */
 
+import {
+  buildProjectContext,
+  hasActiveTopic,
+  hasAnyWholeWord,
+  isTopicExcluded,
+} from './projectContextEngine.js';
+
 export const QUESTION_CATEGORIES = [
   'Project Goals',
   'Functional Requirements',
@@ -17,7 +24,7 @@ export const QUESTION_CATEGORIES = [
 
 export const QUESTION_PRIORITIES = ['Critical', 'Important', 'Optional'];
 
-function baseGoalAndDeliveryQuestions(project) {
+function baseGoalAndDeliveryQuestions(project, context) {
   const items = [
     {
       id: 'goal-objective',
@@ -96,7 +103,8 @@ function baseGoalAndDeliveryQuestions(project) {
     });
   }
 
-  if (!project?.deadline) {
+  const deadlineInfo = context?.constraints?.deadline;
+  if (!deadlineInfo || deadlineInfo.certainty === 'unknown') {
     items.push({
       id: 'time-deadline',
       category: 'Timeline and Budget',
@@ -110,13 +118,25 @@ function baseGoalAndDeliveryQuestions(project) {
       id: 'time-milestones',
       category: 'Timeline and Budget',
       priority: 'Important',
-      text: `Are there interim review milestones before the target deadline of ${project.deadline}?`,
-      reason: 'Ensures timely client feedback so approvals do not block final delivery.',
-      source: 'Project Details',
+      text: deadlineInfo.value
+        ? `Is your preferred timeline of ${deadlineInfo.value} flexible or fixed, and are there interim review milestones?`
+        : 'Is your target timeline flexible or fixed, and are there interim review milestones?',
+      reason: 'Distinguishes a preferred target from a confirmed deadline and sets review pacing.',
+      source: deadlineInfo.source === 'client request' ? 'Client Request' : 'Project Details',
     });
   }
 
-  if (!project?.budget) {
+  const budgetInfo = context?.constraints?.budget;
+  if (budgetInfo?.requestsEstimate && !budgetInfo?.hasFixedAmount) {
+    items.push({
+      id: 'time-budget-range',
+      category: 'Timeline and Budget',
+      priority: 'Important',
+      text: 'Since you asked for a price recommendation, do you have a comfortable budget range in mind — and should domain, hosting, and third-party costs be quoted separately?',
+      reason: 'Helps tailor the estimate and keeps recurring external expenses distinct from development fees.',
+      source: 'Client Request',
+    });
+  } else if (!budgetInfo?.hasFixedAmount) {
     items.push({
       id: 'time-budget',
       category: 'Timeline and Budget',
@@ -305,7 +325,14 @@ const CONTEXT_RULES = [
   },
   {
     id: 'ctx-notifications',
-    keywords: ['reminder', 'notification', 'alert', 'sms', 'whatsapp', 'email'],
+    keywords: [
+      'reminder', 'reminders', 'notification', 'notifications', 'email notification',
+      'email notifications', 'email reminder', 'email reminders', 'confirmation email',
+      'confirmation emails', 'automated email', 'automated emails',
+      'transactional email', 'transactional emails', 'newsletter', 'newsletters',
+      'marketing email', 'marketing emails', 'daily email updates', 'alert', 'alerts',
+      'sms', 'push notification', 'push notifications',
+    ],
     questions: [
       {
         id: 'notif-channel',
@@ -355,18 +382,125 @@ const CONTEXT_RULES = [
   },
 ];
 
+const CONTEXT_RULE_TOPIC_MAP = {
+  'ctx-payment': 'payment',
+  'ctx-auth': 'auth',
+  'ctx-ai': 'ai-ml',
+  'ctx-ecommerce': 'ecommerce',
+  'ctx-healthcare': 'healthcare',
+  'ctx-notifications': 'notifications',
+  'ctx-uploads': 'uploads',
+  'ctx-agri': 'agriculture',
+};
+
+function buildBusinessSpecificQuestions(context) {
+  const out = [];
+  const bizLabel = context.clientAndBusiness.businessName
+    ? `for ${context.clientAndBusiness.businessName}`
+    : 'for this website';
+
+  if (hasActiveTopic(context, 'bakery-food')) {
+    out.push({
+      id: 'bakery-menu-updates',
+      category: 'Functional Requirements',
+      priority: 'Important',
+      text: `How often will menu items, seasonal specials, and prices change ${bizLabel}, and do you need to edit them yourself without a developer?`,
+      reason: 'Determines whether a static site suffices or a lightweight CMS/menu editor is needed.',
+      source: 'Bakery / Food Domain',
+    });
+    out.push({
+      id: 'bakery-allergens',
+      category: 'Functional Requirements',
+      priority: 'Important',
+      text: 'Should menu items display dietary or allergen details (e.g., eggless, vegan, gluten-free, contains nuts)?',
+      reason: 'Important for bakery customers and affects the menu layout and item data structure.',
+      source: 'Bakery / Food Domain',
+    });
+  }
+
+  if (hasActiveTopic(context, 'custom-orders')) {
+    out.push({
+      id: 'custom-order-details',
+      category: 'Functional Requirements',
+      priority: 'Critical',
+      text: `What details should the custom order / inquiry form collect ${bizLabel} (e.g., date needed, serving size, flavor, reference image), and where should submissions be sent?`,
+      reason: 'Defines form fields, validation, and email/WhatsApp delivery without building an unnecessary cart.',
+      source: 'Custom Orders',
+    });
+  }
+
+  if (hasActiveTopic(context, 'pickup-delivery')) {
+    out.push({
+      id: 'pickup-delivery-rules',
+      category: 'Functional Requirements',
+      priority: 'Important',
+      text: 'Which delivery zones, minimum order rules, or pickup time windows apply?',
+      reason: 'Clarifies whether simple static information or dynamic scheduling/fee logic is expected.',
+      source: 'Pickup & Delivery',
+    });
+  }
+
+  if (hasActiveTopic(context, 'gallery') || hasActiveTopic(context, 'menu-catalog') || hasActiveTopic(context, 'portfolio')) {
+    out.push({
+      id: 'content-photos-owner',
+      category: 'Delivery and Maintenance',
+      priority: 'Critical',
+      text: `Will you provide all final photos, logos, item descriptions, and pricing ${bizLabel}, or should stock imagery and copywriting be included?`,
+      reason: 'Missing content is one of the most common causes of launch delays for showcase websites.',
+      source: 'Content & Assets',
+    });
+  }
+
+  if (hasActiveTopic(context, 'contact-location')) {
+    out.push({
+      id: 'contact-channel-details',
+      category: 'Functional Requirements',
+      priority: 'Optional',
+      text: 'Can you share the exact business address, opening hours, map pin, and preferred contact channels (phone, email, WhatsApp, social links)?',
+      reason: 'Ensures accurate contact/location details before launch.',
+      source: 'Contact & Location',
+    });
+  }
+
+  // Surface explicit contradictions directly as Critical clarification questions
+  for (const conflict of context.requirements.contradictions) {
+    out.unshift({
+      id: `conflict-${conflict.topicKey}`,
+      category: 'Functional Requirements',
+      priority: 'Critical',
+      text: `Your request mentions "${conflict.topic}" as both requested and excluded — should it be included in Version 1 or excluded completely?`,
+      reason: 'Resolves a direct scope contradiction detected in the client request.',
+      source: 'Contradiction Check',
+    });
+  }
+
+  return out;
+}
+
 /**
  * Generates contextual client clarification questions combining the original
  * request, metadata, Assumption Simulator findings, and Skill Matching gaps.
  */
 export function generateSmartQuestions(project) {
-  const text = String(project?.clientRequest || project?.summary || '');
-  const lower = text.toLowerCase();
+  const context = buildProjectContext(project || {});
+  const positiveText = context.originalRequest.clauses
+    .filter((c) => !c.isNegated)
+    .map((c) => c.text)
+    .join('. ');
 
-  const rawQuestions = [...baseGoalAndDeliveryQuestions(project)];
+  const rawQuestions = [
+    ...buildBusinessSpecificQuestions(context),
+    ...baseGoalAndDeliveryQuestions(project, context),
+  ];
 
   for (const rule of CONTEXT_RULES) {
-    const matched = rule.keywords.some((kw) => lower.includes(kw.toLowerCase()));
+    const mappedTopic = CONTEXT_RULE_TOPIC_MAP[rule.id];
+    // Never ask implementation questions for features the client explicitly excluded!
+    if (mappedTopic && isTopicExcluded(context, mappedTopic)) continue;
+
+    const matched =
+      (mappedTopic && hasActiveTopic(context, mappedTopic)) ||
+      hasAnyWholeWord(positiveText, rule.keywords);
     if (matched) {
       rawQuestions.push(...rule.questions);
     }

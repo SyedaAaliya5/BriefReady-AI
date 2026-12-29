@@ -7,6 +7,11 @@
  */
 
 import { computeBriefScopeSignature } from './briefEngine.js';
+import {
+  buildProjectContext,
+  hasActiveTopic,
+  isTopicExcluded,
+} from './projectContextEngine.js';
 
 export const DELIVERABLE_CATEGORIES = [
   'Planning and Documentation',
@@ -28,26 +33,45 @@ export const DELIVERABLE_PRIORITIES = ['High', 'Medium', 'Low'];
  * Builds relevant deliverable items strictly tailored to the project scope.
  */
 export function generateDeliverablesForProject(project) {
+  const context = buildProjectContext(project || {});
   const briefSections = project?.analysis?.projectBrief?.sections || [];
-  const briefText = briefSections.map((s) => s.content || '').join(' ');
-  const combined = `${project?.clientRequest || ''} ${project?.techStack || ''} ${briefText}`.toLowerCase();
   const skillItems = project?.analysis?.skillMatch?.items || [];
 
-  const needsBackend =
-    skillItems.some((i) => i.id === 'req-backend') ||
-    /(backend|server|api|order|booking|appointment|registration|login|payment|prescription|resume|ai)/.test(combined);
-  const needsDb =
-    skillItems.some((i) => i.id === 'req-database') ||
-    /(database|sql|mongodb|order|product|patient|doctor|appointment|prescription|crop|account|registration)/.test(combined);
+  const isShowcaseSite =
+    context.classification.projectType === 'showcase-website' ||
+    context.classification.projectType === 'portfolio-website';
+
+  // Read strictly from shared project context (never from brief Exclusions or Open Questions!)
   const needsAuth =
-    skillItems.some((i) => i.id === 'req-auth') ||
-    /(login|registration|authentication|account|role|patient|doctor)/.test(combined);
-  const needsPayment = /(payment|checkout|stripe|razorpay|billing)/.test(combined);
+    !isTopicExcluded(context, 'auth') &&
+    (hasActiveTopic(context, 'auth') || skillItems.some((i) => i.id === 'req-auth'));
+  const needsPayment =
+    !isTopicExcluded(context, 'payment') &&
+    (hasActiveTopic(context, 'payment') || skillItems.some((i) => i.id === 'req-payment'));
+  const needsAI =
+    !isTopicExcluded(context, 'ai-ml') &&
+    (hasActiveTopic(context, 'ai-ml') || skillItems.some((i) => i.id === 'req-ml-ai'));
   const needsApi =
-    skillItems.some((i) => i.id === 'req-api') ||
-    /(api|weather|market price|integration|reminder|notification|payment)/.test(combined);
-  const needsAI = /(\bai\b|machine learning|resume|suitability|nlp)/.test(combined);
-  const needsSecurityTesting = needsAuth || needsPayment || /(healthcare|patient|prescription)/.test(combined);
+    !isTopicExcluded(context, 'payment') &&
+    (needsPayment ||
+      hasActiveTopic(context, 'notifications') ||
+      context.entities.thirdPartyServices.some((s) => /api/i.test(s)) ||
+      skillItems.some((i) => i.id === 'req-api'));
+  const needsBackend =
+    needsAuth ||
+    needsPayment ||
+    needsAI ||
+    hasActiveTopic(context, 'ecommerce') ||
+    hasActiveTopic(context, 'healthcare') ||
+    hasActiveTopic(context, 'agriculture') ||
+    hasActiveTopic(context, 'booking') ||
+    hasActiveTopic(context, 'cms-content') ||
+    (!isShowcaseSite && skillItems.some((i) => i.id === 'req-backend'));
+  const needsDb =
+    needsBackend ||
+    (!isShowcaseSite && skillItems.some((i) => i.id === 'req-database'));
+  const needsSecurityTesting =
+    needsAuth || needsPayment || hasActiveTopic(context, 'healthcare');
 
   const items = [
     // A. Planning and Documentation
@@ -58,13 +82,17 @@ export function generateDeliverablesForProject(project) {
       category: 'Planning and Documentation',
       priority: 'High',
     },
-    {
-      scopeKey: 'plan-architecture',
-      title: 'Project Architecture Plan',
-      description: 'Document folder structure, key data flows, and component/module responsibilities.',
-      category: 'Planning and Documentation',
-      priority: 'Medium',
-    },
+    ...(isShowcaseSite
+      ? []
+      : [
+          {
+            scopeKey: 'plan-architecture',
+            title: 'Project Architecture Plan',
+            description: 'Document folder structure, key data flows, and component/module responsibilities.',
+            category: 'Planning and Documentation',
+            priority: 'Medium',
+          },
+        ]),
     {
       scopeKey: 'plan-dev-plan',
       title: 'Development Plan & Milestones',
@@ -107,11 +135,87 @@ export function generateDeliverablesForProject(project) {
     {
       scopeKey: 'dev-core-features',
       title: 'Core Functional Requirements',
-      description: 'Implement the primary Version 1 workflows defined in the Project Brief.',
+      description:
+        context.entities.pagesOrSections.length > 0
+          ? `Implement core screens: ${context.entities.pagesOrSections.join(', ')}.`
+          : 'Implement the primary Version 1 workflows defined in the Project Brief.',
       category: 'Development',
       priority: 'High',
     },
   ];
+
+  if (hasActiveTopic(context, 'menu-catalog') && isShowcaseSite) {
+    items.push({
+      scopeKey: 'dev-menu-catalog',
+      title: 'Menu / Product Showcase Section',
+      description: 'Present categorized offerings, descriptions, pricing, and dietary labels cleanly.',
+      category: 'Development',
+      priority: 'High',
+    });
+  }
+
+  if (hasActiveTopic(context, 'gallery')) {
+    items.push({
+      scopeKey: 'dev-gallery',
+      title: 'Optimized Photo Gallery',
+      description: 'Display high-resolution client photos with lazy loading and responsive grid layout.',
+      category: 'Development',
+      priority: 'Medium',
+    });
+  }
+
+  if (hasActiveTopic(context, 'custom-orders')) {
+    items.push({
+      scopeKey: 'dev-inquiry-form',
+      title: 'Custom Order / Inquiry Form',
+      description: 'Build validated inquiry form capturing client order details and confirmation message.',
+      category: 'Development',
+      priority: 'High',
+    });
+  }
+
+  if (hasActiveTopic(context, 'portfolio')) {
+    items.push({
+      scopeKey: 'dev-portfolio-projects',
+      title: 'Portfolio Projects Showcase',
+      description: 'Build the selected projects gallery with images, descriptions, and tools used.',
+      category: 'Development',
+      priority: 'High',
+    });
+  }
+
+  if (context.entities.pagesOrSections.includes('Project Details Page')) {
+    items.push({
+      scopeKey: 'dev-project-details',
+      title: 'Individual Project Details Pages',
+      description: 'Create dedicated detail views for each selected portfolio project.',
+      category: 'Development',
+      priority: 'High',
+    });
+  }
+
+  if (hasActiveTopic(context, 'downloadable-resume')) {
+    items.push({
+      scopeKey: 'dev-resume-download',
+      title: 'Downloadable PDF Resume Link',
+      description: 'Add a working download button/link for the client-supplied PDF resume.',
+      category: 'Development',
+      priority: 'Medium',
+    });
+  }
+
+  if (hasActiveTopic(context, 'contact-location')) {
+    items.push({
+      scopeKey: 'dev-contact-location',
+      title: 'Contact, Hours & Map Integration',
+      description:
+        context.entities.thirdPartyServices.length > 0
+          ? `Add business hours, address, and links/embeds (${context.entities.thirdPartyServices.join(', ')}).`
+          : 'Add business hours, address, and direct contact links.',
+      category: 'Development',
+      priority: 'Medium',
+    });
+  }
 
   if (needsBackend) {
     items.push({

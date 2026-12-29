@@ -37,6 +37,7 @@ import {
   googleProvider,
   isFirebaseConfigured,
 } from '../utils/firebase';
+import { seedDemoWorkspaceIfNeeded } from '../utils/demoSeed';
 
 const AuthContext = createContext(null);
 
@@ -54,6 +55,13 @@ function buildAuthState(firebaseUser, preferredUsername = '') {
     firebaseUser,
     preferredUsername
   );
+
+  // Safely seed the dedicated judge demo account ONLY on first login
+  seedDemoWorkspaceIfNeeded({
+    email: firebaseUser.email,
+    usernameKey: usernameEntry.usernameKey,
+  });
+
   const profile = getProfileByUsername(usernameEntry.usernameKey);
   const user = toPublicUser(firebaseUser, usernameEntry, profile);
 

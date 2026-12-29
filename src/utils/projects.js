@@ -163,6 +163,9 @@ export function createProjectForUsername(username, projectInput) {
     id: `prj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     ownerUsernameKey: key,
     title,
+    titleSource:
+      projectInput?.titleSource ||
+      (explicitTitle ? 'user_entered' : 'auto_generated'),
     clientRequest,
     summary,
     clientName: String(projectInput?.clientName || '').trim(),

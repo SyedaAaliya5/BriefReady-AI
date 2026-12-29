@@ -3,6 +3,9 @@
  * Uses jsPDF directly in the browser — zero servers, zero payments, zero watermarks.
  */
 
+import { buildProjectContext } from './projectContextEngine.js';
+import { resolveBriefProjectTitle } from './briefEngine.js';
+
 function toSafeFilename(title) {
   const slug = String(title || 'project-brief')
     .toLowerCase()
@@ -47,20 +50,24 @@ export async function exportBriefToPdf(project, sections = []) {
     doc.setFontSize(9.5);
     doc.text('BRIEFREADY AI  ·  PROJECT BRIEF', marginX, 38);
 
+    const context = buildProjectContext(project || {});
+    const displayTitle = resolveBriefProjectTitle(project, context);
+    const displayClient =
+      project?.clientName || context.clientAndBusiness.clientName || 'Not specified';
+    const displayDomain =
+      project?.domain || context.classification.primaryDomain || 'General';
+
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(18);
-    const titleLines = doc.splitTextToSize(
-      String(project?.title || 'Untitled Project Brief'),
-      contentWidth
-    );
+    const titleLines = doc.splitTextToSize(displayTitle, contentWidth);
     doc.text(titleLines.slice(0, 2), marginX, 64);
 
     doc.setTextColor(203, 213, 225);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     const metaLine = [
-      `Client: ${project?.clientName || 'Not specified'}`,
-      `Domain: ${project?.domain || 'General'}`,
+      `Client: ${displayClient}`,
+      `Domain: ${displayDomain}`,
       `Status: ${project?.status || 'In Progress'}`,
       `Exported: ${new Date().toLocaleDateString()}`,
     ].join('   ·   ');
@@ -159,7 +166,7 @@ export async function exportBriefToPdf(project, sections = []) {
       );
     }
 
-    const filename = toSafeFilename(project?.title);
+    const filename = toSafeFilename(displayTitle);
     doc.save(filename);
     return { ok: true, filename };
   } catch (error) {

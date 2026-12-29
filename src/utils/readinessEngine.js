@@ -7,6 +7,8 @@
  * Clearly indicative only — never guarantees project success.
  */
 
+import { buildProjectContext } from './projectContextEngine.js';
+
 export const READINESS_DISCLAIMER =
   'This score is an indicative readiness assessment based on available local project information. A high score highlights good preparation, not a guarantee of project success.';
 
@@ -52,9 +54,9 @@ function clamp(val, min, max) {
  * Weights: 15 + 12 + 12 + 14 + 10 + 13 + 8 + 8 + 8 = 100.
  */
 export function calculateProductReadiness(project) {
+  const context = buildProjectContext(project || {});
   const pid = project?.id ? `?projectId=${encodeURIComponent(project.id)}` : '';
-  const requestText = String(project?.clientRequest || '').trim();
-  const wordCount = requestText ? requestText.split(/\s+/).length : 0;
+  const wordCount = context.originalRequest.wordCount;
 
   const assumptions = project?.analysis?.assumptions?.items || null;
   const skillMatch = project?.analysis?.skillMatch || null;
@@ -67,28 +69,43 @@ export function calculateProductReadiness(project) {
   const categories = [];
   const recommendations = [];
 
-  // 1. Requirement clarity (15)
+  // 1. Requirement clarity (15) — rewards concrete extracted requirements, not just word count
   {
     const maxScore = 15;
     let score = 0;
     const evidence = [];
     const missing = [];
+    const featureCount = context.requirements.explicitFeatures.length;
+    const conflictCount = context.requirements.contradictions.length;
 
-    if (wordCount >= 40) {
-      score += 9;
-      evidence.push(`Detailed request (${wordCount} words)`);
-    } else if (wordCount >= 20) {
+    if (featureCount >= 4) {
       score += 6;
-      evidence.push(`Moderate request (${wordCount} words)`);
-      missing.push('Add more specific feature or user-flow details.');
+      evidence.push(`${featureCount} concrete requirement areas extracted`);
+    } else if (featureCount >= 2) {
+      score += 4;
+      evidence.push(`${featureCount} requirement areas extracted`);
+      missing.push('Clarify specific pages, features, or user workflows.');
+    } else if (featureCount === 1) {
+      score += 2;
+      missing.push('Only 1 concrete feature area detected — request lacks detail.');
     } else {
-      score += 3;
-      missing.push('Original client request is very brief.');
+      missing.push('No clear functional requirements detected in the request.');
     }
 
-    if (project?.domain) {
+    if (context.clientAndBusiness.targetAudience.length > 0 || wordCount >= 35) {
       score += 3;
-      evidence.push(`Domain defined (${project.domain})`);
+      evidence.push(
+        context.clientAndBusiness.targetAudience.length > 0
+          ? 'Target audience identified'
+          : `Request context provided (${wordCount} words)`
+      );
+    } else {
+      missing.push('Target audience and core user goals are unclear.');
+    }
+
+    if (project?.domain || context.classification.detectedDomains.length > 0) {
+      score += 3;
+      evidence.push(`Domain defined (${project?.domain || context.classification.primaryDomain})`);
     } else {
       missing.push('Project domain not specified.');
     }
@@ -98,6 +115,11 @@ export function calculateProductReadiness(project) {
       evidence.push('Preferred tech stack noted');
     } else {
       missing.push('Preferred technology stack not recorded.');
+    }
+
+    if (conflictCount > 0) {
+      score = Math.max(0, score - Math.min(4, conflictCount * 2));
+      missing.push(`${conflictCount} contradictory requirement${conflictCount === 1 ? '' : 's'} detected.`);
     }
 
     score = clamp(Math.round(score), 0, maxScore);
@@ -140,15 +162,28 @@ export function calculateProductReadiness(project) {
       score = 8;
       evidence.push('Assumption review saved with 0 open items.');
     } else {
+      const weightFor = (a) =>
+        a.ambiguity === 'High' ? 2 : a.ambiguity === 'Medium' ? 1 : 0.5;
+      const totalWeight = assumptions.reduce((sum, a) => sum + weightFor(a), 0);
+      const reviewedWeight = assumptions
+        .filter((a) => a.decision === 'accepted' || a.decision === 'rejected')
+        .reduce((sum, a) => sum + weightFor(a), 0);
       const reviewed = assumptions.filter(
         (a) => a.decision === 'accepted' || a.decision === 'rejected'
       ).length;
-      const ratio = reviewed / assumptions.length;
-      score = clamp(Math.round(2 + ratio * 10), 0, maxScore);
+      const ratio = totalWeight > 0 ? reviewedWeight / totalWeight : 0;
+      score = clamp(Math.round(ratio * maxScore), 0, maxScore);
       evidence.push(`${reviewed}/${assumptions.length} assumptions accepted or rejected`);
+      const unconfirmedHigh = assumptions.filter(
+        (a) => a.ambiguity === 'High' && a.decision !== 'accepted' && a.decision !== 'rejected'
+      ).length;
       const unconfirmed = assumptions.length - reviewed;
       if (unconfirmed > 0) {
-        missing.push(`${unconfirmed} assumption${unconfirmed === 1 ? '' : 's'} still pending confirmation.`);
+        missing.push(
+          unconfirmedHigh > 0
+            ? `${unconfirmed} assumption${unconfirmed === 1 ? '' : 's'} pending (${unconfirmedHigh} high-ambiguity).`
+            : `${unconfirmed} assumption${unconfirmed === 1 ? '' : 's'} still pending confirmation.`
+        );
       }
     }
 
@@ -234,13 +269,25 @@ export function calculateProductReadiness(project) {
       score = 8;
     } else {
       const critical = questions.filter((q) => q.priority === 'Critical');
-      const criticalAnswered = critical.filter((q) => q.answered).length;
-      const totalAnswered = questions.filter((q) => q.answered).length;
+      const important = questions.filter((q) => q.priority === 'Important');
+      const optional = questions.filter((q) => q.priority === 'Optional');
 
       const criticalScore =
-        critical.length > 0 ? (criticalAnswered / critical.length) * 9 : 9;
-      const overallScore = (totalAnswered / questions.length) * 5;
-      score = clamp(Math.round(criticalScore + overallScore), 0, maxScore);
+        critical.length > 0
+          ? (critical.filter((q) => q.answered).length / critical.length) * 9
+          : 9;
+      const importantScore =
+        important.length > 0
+          ? (important.filter((q) => q.answered).length / important.length) * 3.5
+          : 3.5;
+      const optionalScore =
+        optional.length > 0
+          ? (optional.filter((q) => q.answered).length / optional.length) * 1.5
+          : 1.5;
+
+      const criticalAnswered = critical.filter((q) => q.answered).length;
+      const totalAnswered = questions.filter((q) => q.answered).length;
+      score = clamp(Math.round(criticalScore + importantScore + optionalScore), 0, maxScore);
 
       evidence.push(`${criticalAnswered}/${critical.length} critical questions answered`);
       evidence.push(`${totalAnswered}/${questions.length} total questions answered`);
@@ -248,6 +295,9 @@ export function calculateProductReadiness(project) {
       const openCrit = critical.length - criticalAnswered;
       if (openCrit > 0) {
         missing.push(`${openCrit} critical client question${openCrit === 1 ? '' : 's'} remain unanswered.`);
+      } else if (totalAnswered < questions.length) {
+        const openMinor = questions.length - totalAnswered;
+        missing.push(`${openMinor} important/optional clarification${openMinor === 1 ? '' : 's'} still open.`);
       }
     }
 
@@ -288,10 +338,12 @@ export function calculateProductReadiness(project) {
       missing.push('Impact Analysis has not been saved yet.');
     } else {
       const highCount = impact.counts?.high || 0;
-      score = clamp(10 - Math.min(4, Math.max(0, highCount - 2)), 4, maxScore);
+      const mediumCount = impact.counts?.medium || 0;
+      // Saving Impact Analysis alone does not yield 10/10 when high-impact risks remain active
+      score = clamp(10 - highCount * 2 - Math.min(2, Math.floor(mediumCount / 3)), 2, maxScore);
       evidence.push(`Impact Analysis saved (${impact.complexity} complexity, ${highCount} high-impact findings)`);
-      if (highCount >= 3) {
-        missing.push(`${highCount} high-impact findings need active mitigation plans.`);
+      if (highCount > 0) {
+        missing.push(`${highCount} high-impact finding${highCount === 1 ? '' : 's'} need mitigation or client confirmation.`);
       }
     }
 
@@ -334,10 +386,25 @@ export function calculateProductReadiness(project) {
       const hasScope = brief.sections.some((s) => s.id === 'scope-of-work');
       const hasAcceptance = brief.sections.some((s) => s.id === 'acceptance-criteria');
       const coverage = Math.min(1, brief.sections.length / 10);
-      score = Math.round(coverage * 9) + (hasScope ? 2 : 0) + (hasAcceptance ? 2 : 0);
+      // Draft structure earns up to 9 pts; remaining 4 pts require confirmed scope (no open critical blockers)
+      const draftPoints = Math.round(coverage * 6) + (hasScope ? 1.5 : 0) + (hasAcceptance ? 1.5 : 0);
+      const hasOpenCriticalQs = Boolean(
+        questions?.some((q) => q.priority === 'Critical' && !q.answered)
+      );
+      const hasOpenHighAssumptions = Boolean(
+        assumptions?.some(
+          (a) => a.ambiguity === 'High' && a.decision !== 'accepted' && a.decision !== 'rejected'
+        )
+      );
+      const confirmationBonus =
+        (!hasOpenCriticalQs ? 2 : 0) + (!hasOpenHighAssumptions ? 2 : 0);
+      score = Math.round(draftPoints + confirmationBonus);
       evidence.push(`${brief.sections.length} brief sections saved`);
       if (!hasScope) missing.push('Scope of Work section missing from brief.');
       if (!hasAcceptance) missing.push('Acceptance Criteria section missing from brief.');
+      if (hasOpenCriticalQs || hasOpenHighAssumptions) {
+        missing.push('Draft brief still contains unconfirmed scope items.');
+      }
     }
 
     // Check unresolved scope changes
@@ -398,11 +465,15 @@ export function calculateProductReadiness(project) {
       score = 0;
       missing.push('Deliverables Checklist has not been created yet.');
     } else {
-      score = 6;
       const done = deliverables.filter((d) => d.status === 'Completed').length;
-      if (done > 0) score += 2;
-      else score += 1;
-      evidence.push(`${deliverables.length} deliverables listed (${done} completed)`);
+      const inProg = deliverables.filter((d) => d.status === 'In Progress').length;
+      // Generating the checklist earns 4 pts; completion/progress earns the remaining 4 pts
+      const progressPts = Math.round(((done + inProg * 0.5) / deliverables.length) * 4);
+      score = 4 + progressPts;
+      evidence.push(`${deliverables.length} deliverables listed (${done} completed, ${inProg} in progress)`);
+      if (done === 0 && inProg === 0) {
+        missing.push('Deliverables are drafted but none have been started or completed yet.');
+      }
     }
 
     score = clamp(score, 0, maxScore);
@@ -431,23 +502,33 @@ export function calculateProductReadiness(project) {
     }
   }
 
-  // 8. Timeline and budget clarity (8)
+  // 8. Timeline and budget clarity (8) — reads shared context constraints
   {
     const maxScore = 8;
     let score = 0;
     const evidence = [];
     const missing = [];
+    const dl = context.constraints.deadline;
+    const bg = context.constraints.budget;
 
-    if (project?.deadline) {
+    if (dl.freelancerTargetDate) {
       score += 4;
-      evidence.push(`Target deadline set (${project.deadline})`);
+      evidence.push(`Target date set (${dl.freelancerTargetDate})`);
+    } else if (dl.clientPreferred) {
+      score += 2;
+      evidence.push(`Client preferred timeline stated (${dl.clientPreferred})`);
+      missing.push('Confirm agreed target launch date.');
     } else {
       missing.push('Expected deadline not set.');
     }
 
-    if (project?.budget) {
+    if (bg.hasFixedAmount) {
       score += 4;
-      evidence.push(`Budget reference recorded (${project.budget})`);
+      evidence.push(`Fixed budget recorded (${bg.value})`);
+    } else if (bg.requestsEstimate) {
+      score += 1;
+      evidence.push('Client requested a price recommendation');
+      missing.push('Confirm estimated fee with the client.');
     } else {
       missing.push('Estimated budget not recorded.');
     }
@@ -484,18 +565,21 @@ export function calculateProductReadiness(project) {
     const evidence = [];
     const missing = [];
 
-    if (!skillMatch) {
+    if (!skillMatch && context.dependencies.length === 0) {
       score = 0;
       missing.push('External dependencies not assessed yet (run Skill-to-Scope Matching).');
     } else {
-      const extCount = skillMatch.counts?.external || 0;
-      if (extCount === 0) {
+      const skillExtCount = skillMatch?.counts?.external || 0;
+      const ctxDepCount = context.dependencies.length;
+      // Avoid double-counting overlapping external dependencies
+      const effectiveDeps = Math.max(skillExtCount, ctxDepCount);
+      if (effectiveDeps === 0) {
         score = 8;
-        evidence.push('No unconfirmed external third-party dependencies detected');
+        evidence.push('No unconfirmed external or client content dependencies detected');
       } else {
-        score = clamp(8 - extCount * 2, 2, 8);
-        evidence.push(`${extCount} external dependenc${extCount === 1 ? 'y' : 'ies'} identified`);
-        missing.push(`Confirm client access/accounts for ${extCount} external dependenc${extCount === 1 ? 'y' : 'ies'}.`);
+        score = clamp(8 - effectiveDeps * 2, 2, 8);
+        evidence.push(`${effectiveDeps} external/content dependenc${effectiveDeps === 1 ? 'y' : 'ies'} identified`);
+        missing.push(`Confirm delivery/access for ${effectiveDeps} external or client-provided dependenc${effectiveDeps === 1 ? 'y' : 'ies'}.`);
       }
     }
 

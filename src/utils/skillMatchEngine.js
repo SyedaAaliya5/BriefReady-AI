@@ -6,6 +6,14 @@
  * preferred domains!).
  */
 
+import {
+  buildProjectContext,
+  findMatchedWords,
+  hasActiveTopic,
+  hasAnyWholeWord,
+  isTopicExcluded,
+} from './projectContextEngine.js';
+
 const REQUIREMENT_LIBRARY = [
   {
     id: 'req-frontend',
@@ -166,7 +174,14 @@ const REQUIREMENT_LIBRARY = [
     label: 'Notifications & Reminders (External Provider)',
     weight: 1,
     priority: 'Standard',
-    keywords: ['reminder', 'notification', 'alert', 'email', 'sms', 'whatsapp'],
+    keywords: [
+      'reminder', 'reminders', 'notification', 'notifications', 'email notification',
+      'email notifications', 'email reminder', 'email reminders', 'confirmation email',
+      'confirmation emails', 'automated email', 'automated emails',
+      'transactional email', 'transactional emails', 'newsletter', 'newsletters',
+      'marketing email', 'marketing emails', 'daily email updates',
+      'alert', 'alerts', 'sms', 'push notification', 'push notifications',
+    ],
     directSkills: ['Node.js', 'Python', 'Java'],
     partialSkills: ['JavaScript', 'Firebase'],
     whyNeeded:
@@ -320,9 +335,19 @@ function evaluateExperienceFit(experienceLevel, difficulty) {
  * @param {Record<string, 'manageable' | 'learning' | 'collaboration'>} [overrides={}]
  */
 export function runSkillMatching(project, profile, overrides = {}) {
-  const combinedText = `${project?.clientRequest || project?.summary || ''} ${project?.techStack || ''}`
-    .trim()
-    .toLowerCase();
+  const context = buildProjectContext(project || {});
+  const positiveText = [
+    ...context.originalRequest.clauses
+      .filter((c) => !c.isNegated)
+      .map((c) => c.text),
+    project?.techStack || '',
+  ]
+    .join(' ')
+    .trim();
+
+  const isShowcaseSite =
+    context.classification.projectType === 'showcase-website' ||
+    context.classification.projectType === 'portfolio-website';
 
   // Strictly use saved skills + tools (never preferredDomains!)
   const userSkills = Array.isArray(profile?.skills) ? profile.skills : [];
@@ -331,25 +356,48 @@ export function runSkillMatching(project, profile, overrides = {}) {
     [...userSkills, ...userTools].map((item) => String(item).trim().toLowerCase())
   );
 
-  // Extract matching requirements
-  const extracted = REQUIREMENT_LIBRARY.filter((req) =>
-    req.keywords.some((kw) => combinedText.includes(kw.toLowerCase()))
-  );
+  // Extract matching requirements using whole-word matching + exclusion checks
+  const extracted = REQUIREMENT_LIBRARY.filter((req) => {
+    if (req.id === 'req-payment' && (isTopicExcluded(context, 'payment') || !hasActiveTopic(context, 'payment'))) {
+      return false;
+    }
+    if (req.id === 'req-auth' && (isTopicExcluded(context, 'auth') || !hasActiveTopic(context, 'auth'))) {
+      return false;
+    }
+    if (req.id === 'req-ml-ai' && (isTopicExcluded(context, 'ai-ml') || !hasActiveTopic(context, 'ai-ml'))) {
+      return false;
+    }
+    if (req.id === 'req-notifications' && isTopicExcluded(context, 'notifications')) {
+      return false;
+    }
+    // Don't inflate simple showcase/portfolio sites with unnecessary backend/DB!
+    if (
+      (req.id === 'req-backend' || req.id === 'req-database') &&
+      isShowcaseSite &&
+      !hasActiveTopic(context, 'auth') &&
+      !hasActiveTopic(context, 'payment') &&
+      !hasActiveTopic(context, 'ecommerce') &&
+      !hasActiveTopic(context, 'cms-content')
+    ) {
+      return false;
+    }
+    return hasAnyWholeWord(positiveText, req.keywords);
+  });
 
   // Guarantee a minimal core evaluation even for very brief custom text
   const activeRequirements =
     extracted.length > 0
       ? extracted
-      : REQUIREMENT_LIBRARY.filter((r) =>
-          ['req-frontend', 'req-backend', 'req-database'].includes(r.id)
-        );
+      : isShowcaseSite
+        ? REQUIREMENT_LIBRARY.filter((r) => ['req-frontend', 'req-uiux'].includes(r.id))
+        : REQUIREMENT_LIBRARY.filter((r) =>
+            ['req-frontend', 'req-backend', 'req-database'].includes(r.id)
+          );
 
   const items = activeRequirements.map((req) => {
     const override = overrides[req.id] || null;
     const evaluation = classifyRequirement(req, userCombinedLower, override);
-    const matchedKeywords = req.keywords.filter((kw) =>
-      combinedText.includes(kw.toLowerCase())
-    );
+    const matchedKeywords = findMatchedWords(positiveText, req.keywords);
 
     return {
       id: req.id,
@@ -391,15 +439,21 @@ export function runSkillMatching(project, profile, overrides = {}) {
     difficulty
   );
 
-  // Honest capability recommendation
+  // Honest capability recommendation (explicitly separates external dependencies from personal skills)
+  const externalScoreNote =
+    external.length > 0
+      ? `Note: ${external.length} external dependenc${external.length === 1 ? 'y is' : 'ies are'} excluded from the compatibility percentage because they require third-party accounts/services rather than personal skills.`
+      : 'All listed requirements are scored against your saved skills and tools.';
+
   let recommendation;
   if (compatibilityPercent >= 78 && missing.length === 0 && experienceCompatibility.status !== 'High stretch') {
     recommendation = {
       level: 'Suitable for the freelancer',
       tone: 'positive',
       reasons: [
-        `Strong weighted skill match (${compatibilityPercent}%) across core requirements.`,
+        `Strong weighted skill match (${compatibilityPercent}%) across personal-skill requirements.`,
         'No unaddressed technical skill gaps remain in the current scope.',
+        externalScoreNote,
         experienceCompatibility.detail,
       ],
     };
@@ -409,6 +463,7 @@ export function runSkillMatching(project, profile, overrides = {}) {
       tone: 'info',
       reasons: [
         `Solid base match (${compatibilityPercent}%) with ${partial.length} partially matched and ${missing.length} missing skill area${missing.length === 1 ? '' : 's'}.`,
+        externalScoreNote,
         'Review the learning topics below before confirming final delivery timelines.',
         experienceCompatibility.detail,
       ],
@@ -419,6 +474,7 @@ export function runSkillMatching(project, profile, overrides = {}) {
       tone: 'warning',
       reasons: [
         `Moderate match (${compatibilityPercent}%) with ${missing.length} skill gap${missing.length === 1 ? '' : 's'} and ${external.length} external dependenc${external.length === 1 ? 'y' : 'ies'}.`,
+        externalScoreNote,
         'Partnering with a specialist or narrowing the MVP scope will significantly reduce risk.',
         experienceCompatibility.detail,
       ],

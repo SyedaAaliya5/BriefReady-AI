@@ -9,6 +9,12 @@
  * NOT invent exact costs, guaranteed timelines, or legal obligations.
  */
 
+import {
+  findMatchedWords,
+  hasAnyWholeWord,
+  isClauseNegated,
+} from './projectContextEngine.js';
+
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'and', 'or', 'for', 'with', 'that', 'this', 'from', 'into',
   'will', 'want', 'wants', 'need', 'needs', 'should', 'must', 'would', 'could',
@@ -37,6 +43,8 @@ const TOPIC_BUCKETS = [
   { key: 'mobile', label: 'Mobile / Offline', words: ['mobile', 'android', 'ios', 'flutter', 'offline', 'pwa', 'native'] },
   { key: 'data-viz', label: 'Analytics / Reports', words: ['report', 'reports', 'analytics', 'dashboard', 'export', 'chart', 'charts', 'statistics', 'kpi'] },
   { key: 'localization', label: 'Multi-language / Accessibility', words: ['hindi', 'language', 'languages', 'multilingual', 'regional', 'translation', 'accessibility', 'wcag', 'dark'] },
+  { key: 'bakery-menu', label: 'Bakery / Menu & Catalog', words: ['bakery', 'cake', 'cakes', 'pastry', 'pastries', 'bread', 'sourdough', 'menu', 'gallery', 'photos'] },
+  { key: 'custom-orders', label: 'Custom Orders & Contact', words: ['custom order', 'inquiry', 'enquiry', 'pickup', 'delivery', 'hours', 'location', 'map', 'whatsapp', 'contact'] },
   { key: 'external-data', label: 'Weather / Market Data', words: ['weather', 'market', 'price', 'prices', 'mandi', 'forecast', 'gps', 'location', 'map'] },
 ];
 
@@ -111,9 +119,8 @@ function jaccard(setA, setB) {
 }
 
 function findTopic(text) {
-  const lower = String(text || '').toLowerCase();
   for (const topic of TOPIC_BUCKETS) {
-    if (topic.words.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(lower))) {
+    if (hasAnyWholeWord(text, topic.words)) {
       return topic;
     }
   }
@@ -121,8 +128,7 @@ function findTopic(text) {
 }
 
 function findAmbiguousTerms(text) {
-  const lower = String(text || '').toLowerCase();
-  return AMBIGUOUS_TERMS.filter((term) => lower.includes(term));
+  return findMatchedWords(text, AMBIGUOUS_TERMS);
 }
 
 function assessImpactForChange(type, text) {
@@ -296,17 +302,29 @@ export function compareScopes(baselineText, updatedText) {
       });
     } else {
       const ambiguousWords = findAmbiguousTerms(nextText);
-      const isAmbiguous = ambiguousWords.length > 0;
+      const isNegatedAddition = isClauseNegated(nextText);
+      const isAmbiguous = !isNegatedAddition && ambiguousWords.length > 0;
+      const changeType = isNegatedAddition
+        ? 'removed'
+        : isAmbiguous
+          ? 'ambiguous'
+          : 'added';
       changes.push({
         id: `chg_${seq++}`,
-        type: isAmbiguous ? 'ambiguous' : 'added',
-        originalText: null,
+        type: changeType,
+        originalText: isNegatedAddition ? nextText : null,
         updatedText: nextText,
-        explanation: isAmbiguous
-          ? `New addition containing vague wording (${ambiguousWords.join(', ')}) that needs concrete acceptance criteria.`
-          : 'New requirement detected that was not present in the compared baseline version.',
-        ...assessImpactForChange(isAmbiguous ? 'ambiguous' : 'added', nextText),
-        decision: isAmbiguous ? 'needs_clarification' : 'pending',
+        explanation: isNegatedAddition
+          ? 'Explicit exclusion or removal noted in the updated client request.'
+          : isAmbiguous
+            ? `New addition containing vague wording (${ambiguousWords.join(', ')}) that needs concrete acceptance criteria.`
+            : 'New requirement detected that was not present in the compared baseline version.',
+        ...assessImpactForChange(changeType, nextText),
+        decision: isNegatedAddition
+          ? 'pending'
+          : isAmbiguous
+            ? 'needs_clarification'
+            : 'pending',
         notes: '',
         potentiallyBillable: false,
         requiresRevisedAgreement: false,

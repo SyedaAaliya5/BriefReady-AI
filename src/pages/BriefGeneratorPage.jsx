@@ -8,6 +8,7 @@ import {
   Edit3,
   Eye,
   FilePlus2,
+  FileText,
   FolderOpen,
   Plus,
   RefreshCw,
@@ -27,6 +28,7 @@ import {
   generateProjectBrief,
 } from '../utils/briefEngine';
 import { exportBriefToPdf } from '../utils/pdfExporter';
+import { exportBriefToDocx } from '../utils/docxExporter';
 import { updateProjectForUsername } from '../utils/projects';
 import { cn } from '../utils/cn';
 
@@ -106,6 +108,7 @@ export function BriefGeneratorPage() {
   const [notice, setNotice] = useState('');
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'unsaved'
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingDocx, setIsExportingDocx] = useState(false);
 
   // Custom section modal
   const [customOpen, setCustomOpen] = useState(false);
@@ -300,6 +303,20 @@ export function BriefGeneratorPage() {
     }
   };
 
+  const handleExportDocx = async () => {
+    if (!activeProject || sections.length === 0) return;
+    setIsExportingDocx(true);
+    const res = await exportBriefToDocx(activeProject, sections, {
+      freelancerName: user?.fullName || user?.username || '',
+    });
+    setIsExportingDocx(false);
+    if (res.ok) {
+      setNotice(`Downloaded "${res.filename}" successfully.`);
+    } else {
+      setNotice(res.error || 'Could not export DOCX.');
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-up">
       <ProjectSelectorBar
@@ -395,6 +412,17 @@ export function BriefGeneratorPage() {
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               {isExportingPdf ? 'Exporting...' : 'Export PDF'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outlineLight"
+              size="sm"
+              disabled={isExportingDocx || sections.length === 0}
+              onClick={handleExportDocx}
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              {isExportingDocx ? 'Exporting...' : 'Download DOCX'}
             </Button>
 
             <Button

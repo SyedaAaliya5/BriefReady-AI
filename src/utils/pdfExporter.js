@@ -4,7 +4,7 @@
  */
 
 import { buildProjectContext } from './projectContextEngine.js';
-import { resolveBriefProjectTitle } from './briefEngine.js';
+import { resolveBriefProjectTitle, resolveSectionsForExport } from './briefEngine.js';
 
 function toSafeFilename(title) {
   const slug = String(title || 'project-brief')
@@ -82,7 +82,8 @@ export async function exportBriefToPdf(project, sections = []) {
       }
     };
 
-    sections.forEach((section, index) => {
+    const exportSections = resolveSectionsForExport(project, sections);
+    exportSections.forEach((section, index) => {
       const num = String(index + 1).padStart(2, '0');
       ensureSpace(46);
 

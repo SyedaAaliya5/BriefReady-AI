@@ -797,6 +797,65 @@ export function generateProjectBrief(project) {
 }
 
 /**
+ * Returns a non-mutating copy of `sections` for PDF/DOCX export where any
+ * explicit `project.clientName` override is applied consistently to:
+ * - the `Client Name:` line in `project-overview` (never touching `Project Summary:` verbatim text), and
+ * - exact identity mentions of the originally extracted client name in other generated sections.
+ *
+ * Does NOT modify the saved project or original generated brief state.
+ */
+export function resolveSectionsForExport(project, sections = []) {
+  const list = Array.isArray(sections) ? sections : [];
+  const overrideName = String(project?.clientName || '').trim();
+  if (!overrideName || list.length === 0) return list;
+
+  const extractedName = String(
+    buildProjectContext({ ...(project || {}), clientName: '' })
+      .clientAndBusiness.clientName || ''
+  ).trim();
+
+  const escapedExtracted = extractedName
+    ? extractedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    : '';
+  const extractedRegex =
+    escapedExtracted && extractedName.toLowerCase() !== overrideName.toLowerCase()
+      ? new RegExp(`(?<![A-Za-z0-9])${escapedExtracted}(?![A-Za-z0-9])`, 'g')
+      : null;
+
+  return list.map((section) => {
+    if (!section || typeof section.content !== 'string') return section;
+
+    if (section.id === 'project-overview') {
+      const marker = 'Project Summary:';
+      const markerIdx = section.content.indexOf(marker);
+      if (markerIdx !== -1) {
+        const headerPart = section.content
+          .slice(0, markerIdx)
+          .replace(/^Client Name:.*$/m, `Client Name: ${overrideName}`);
+        const rest = section.content.slice(markerIdx);
+        return { ...section, content: `${headerPart}${rest}` };
+      }
+      return {
+        ...section,
+        content: section.content.replace(
+          /^Client Name:.*$/m,
+          `Client Name: ${overrideName}`
+        ),
+      };
+    }
+
+    if (extractedRegex && section.id === 'problem-statement') {
+      return {
+        ...section,
+        content: section.content.replace(extractedRegex, overrideName),
+      };
+    }
+
+    return section;
+  });
+}
+
+/**
  * Formats the entire brief (or a single section) for copying cleanly.
  */
 export function formatBriefForCopy(project, sections = []) {
